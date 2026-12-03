@@ -125,6 +125,19 @@ npm run example:rollback # Run parallel fork rollback example
 npm run example:continue # Run continueOnError teardown example
 ```
 
+## Releasing to npm
+
+Pushing a version tag matching `v*.*.*` triggers [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which checks that the tag matches `package.json`, runs `typecheck`, `build`, and `npm test`, and publishes with `--provenance --access public`.
+
+1. Add your npm Automation/Granular Access Token as the `NPM_TOKEN` repository secret in GitHub.
+2. Push a version tag:
+
+```bash
+npm version patch && git push origin main --follow-tags
+# or for the current version:
+git tag v1.0.0 && git push origin v1.0.0
+```
+
 ## License
 
 [MIT](LICENSE)

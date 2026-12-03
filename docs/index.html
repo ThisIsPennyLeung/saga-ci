@@ -998,7 +998,24 @@ new ParallelGroupCommand(
         render: () => `
           <h1>Publishing to npm &amp; GitHub Pages</h1>
 
-          <h2>1. Publish as an npm Package</h2>
+          <h2>1. Publish on Version Tag (GitHub Actions)</h2>
+          <p>
+            <code>.github/workflows/publish.yml</code> automatically validates, builds, tests, and publishes to npm with
+            provenance whenever you push a SemVer tag matching <code>v*.*.*</code> (such as <code>v1.0.0</code>).
+          </p>
+          <ol>
+            <li>Create an <strong>npm Granular Access Token</strong> (with Read &amp; Write permission for packages) and add it to GitHub under <strong>Settings &rarr; Secrets and variables &rarr; Actions</strong> as <code>NPM_TOKEN</code>.</li>
+            <li>Bump the version and push the tag:</li>
+          </ol>
+          ${codeBlock('bash', `# Option A: Bump version in package.json, commit, and tag automatically
+npm version patch   # or minor / major (creates e.g. v1.0.1)
+git push origin main --follow-tags
+
+# Option B: Tag the current package.json version (e.g. 1.0.0)
+git tag v1.0.0
+git push origin v1.0.0`)}
+
+          <h2>2. Manual Publish from CLI</h2>
           <p>
             <code>package.json</code> is preconfigured to compile TypeScript sources into <code>dist/</code>
             (JavaScript + <code>.d.ts</code> declarations) via <code>prepublishOnly</code> so consumers on any Node.js
@@ -1017,10 +1034,10 @@ npm publish --access public`)}
           <div class="callout warn">
             <span class="callout-title">Scoped vs. Unscoped Package Name</span>
             <code>saga-ci</code> is configured as an unscoped package name. If you prefer publishing under your GitHub/npm username scope,
-            change <code>"name"</code> in <code>package.json</code> to <code>"@thisispennyleung/saga-ci"</code> before running <code>npm publish --access public</code>.
+            change <code>"name"</code> in <code>package.json</code> to <code>"@thisispennyleung/saga-ci"</code> before publishing.
           </div>
 
-          <h2>2. Enable the GitHub Pages Wiki</h2>
+          <h2>3. Enable the GitHub Pages Wiki</h2>
           <ol>
             <li>Open your repository on GitHub: <strong>Settings &rarr; Pages</strong>.</li>
             <li>Under <strong>Build and deployment &rarr; Source</strong>, choose <strong>Deploy from a branch</strong>.</li>
