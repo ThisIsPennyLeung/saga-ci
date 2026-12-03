@@ -21,7 +21,6 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Verify tag matches package.json version
         run: |
@@ -48,8 +47,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::NPM_TOKEN secret is not set. Add an npm Automation/Granular Access Token as NPM_TOKEN in repository Secrets."
-            exit 1
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
+            npm publish --provenance --access public
+          else
+            # Uses npm OIDC Trusted Publishing (configured in npm package settings)
+            npm publish --access public
           fi
-          npm publish --provenance --access public
