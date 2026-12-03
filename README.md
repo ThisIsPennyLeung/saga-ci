@@ -1,64 +1,29 @@
 # saga-ci
 
-**`saga-ci`** is a lightweight, zero-dependency TypeScript workflow engine for CI/CD pipelines built around the **Command / Saga pattern** (`CiWorkFlow`, `ICommand`, `GroupCommand`, `ParallelGroupCommand`, and `IWorkflowBuilder`).
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.0.0-brightgreen.svg)](package.json)
 
-> **Why `saga-ci`?**  
-> Every step implements forward execution (`do()`) and compensating rollback (`undo()`). When a step or parallel branch fails, `saga-ci` automatically unwinds completed work in reverse order—while streaming a space-padded GitHub Flavored Markdown status matrix directly to stdout and `$GITHUB_STEP_SUMMARY`.
+A lightweight, zero-dependency **Saga-pattern CI/CD workflow runner** for Node.js and TypeScript.  
+Wrap deployment and automation steps in a `do()` / `undo()` command contract, compose nested sequential or parallel execution groups, automatically roll back in reverse order on failure, and stream aligned status tables straight to `$GITHUB_STEP_SUMMARY`.
 
-## Features
+**Documentation Wiki & Live Simulator:** [https://thisispennyleung.github.io/saga-ci/](https://thisispennyleung.github.io/saga-ci/)
 
-- **Saga Compensating Rollback** — Automatic reverse-order `undo()` when a step fails, including partial-effect compensation for failed group items and best-effort continuation if an `undo()` itself throws.
-- **Sequential & Parallel Groups** — Compose flat steps, sequential sub-chains (`GroupCommand`), and bounded parallel forks (`ParallelGroupCommand` / `registerParallel(..., maxConcurrency)`).
-- **Nested Branch Chains & Labels** — Nest sequential chains inside parallel forks with module labels (`[auth]`, `[billing]`) and explicit `subStep` numbering overrides (`4.1`, `4.2`).
-- **Conditional Execution (`shouldDo`)** — Skip idempotent or already-converged steps cleanly (`SKIPPED` / `N/A`) and exclude them from rollback.
-- **Teardown / Audit Mode (`continueOnError`)** — Run all steps forward without rollback and surface a composite error at the end.
-- **GitHub Step Summary Integration** — Renders aligned Markdown tables and `> [!CAUTION]` failure callouts with stack traces to `$GITHUB_STEP_SUMMARY` on every state transition.
-- **Zero Runtime Dependencies** — Runs natively on Node.js 24+ using built-in TypeScript type stripping.
+---
 
-## Project Structure
+## Installation
 
-```text
-saga-ci/
-├── package.json
-├── tsconfig.json
-├── README.md
-├── src/
-│   ├── index.ts              # Public barrel exports
-│   ├── ci-workflow.ts        # CiWorkFlow orchestrator & Markdown renderer
-│   ├── ICommand.ts           # ICommand, StepStatus, UndoStatus, StepRecord contracts
-│   ├── GroupCommand.ts       # GroupCommand & ParallelGroupCommand (nested & bounded parallel)
-│   └── IWorkflowBuilder.ts   # IWorkflowBuilder<TContext> interface
-├── examples/
-│   ├── 01-basic-pipeline.ts          # Builder, conditional skip, bounded parallel builds
-│   ├── 02-parallel-fork-rollback.ts  # Nested fork chains + reverse-order rollback
-│   └── 03-continue-on-error.ts       # Teardown pipeline with continueOnError: true
-├── test/
-│   ├── ci-workflow.test.mjs
-│   ├── group-command.test.mjs
-│   ├── group-render.test.mjs
-│   └── group-rollback.test.mjs
-└── docs/
-    └── index.html            # Standalone interactive documentation & live workflow simulator
+```bash
+npm install saga-ci
 ```
+
+Works with Node.js `>=18.0.0` (compiled ESM `.js` + `.d.ts` type declarations included).
+
+---
 
 ## Quick Start
 
-Requires **Node.js >= 24.0.0** (uses native TypeScript execution).
-
-```bash
-# Run unit tests (31 tests)
-npm test
-
-# Run included examples
-npm run example:basic
-npm run example:rollback
-npm run example:continue
-```
-
-### Minimal Example
-
 ```ts
-import { CiWorkFlow } from './src/index.ts';
+import { CiWorkFlow } from 'saga-ci';
 
 const workflow = new CiWorkFlow();
 
@@ -75,8 +40,8 @@ workflow.register(
 workflow.register({
   name: 'Provision Database',
   shouldDo: () => true,
-  do: async () => console.log('Creating database...'),
-  undo: async () => console.log('Dropping database...'),
+  do: async () => console.log('Database ready'),
+  undo: async () => console.log('Rolling back database'),
 });
 
 workflow.registerParallel(
@@ -87,7 +52,7 @@ workflow.registerParallel(
         name: 'Deploy API',
         shouldDo: () => true,
         do: async () => console.log('API deployed'),
-        undo: async () => console.log('API rolled back'),
+        undo: async () => console.log('API reverted'),
       },
       label: 'api',
     },
@@ -96,7 +61,7 @@ workflow.registerParallel(
         name: 'Deploy Worker',
         shouldDo: () => true,
         do: async () => console.log('Worker deployed'),
-        undo: async () => console.log('Worker rolled back'),
+        undo: async () => console.log('Worker reverted'),
       },
       label: 'worker',
     },
@@ -107,57 +72,21 @@ workflow.registerParallel(
 await workflow.run();
 ```
 
-## API Overview
+---
 
-### `CiWorkFlow`
+## Key Features
 
-| Method | Description |
-| :--- | :--- |
-| `new CiWorkFlow(options?)` | Creates a workflow (`options.continueOnError?: boolean`, default `false`). |
-| `register(command, hasUndo = true)` | Registers a top-level `ICommand`. Sets initial undo status to `'-'` or `'N/A'`. |
-| `registerGroup(name, entries, parallel = false, maxConcurrency?, continueOnError?)` | Registers a `GroupCommand` as a top-level step and wires live table printing. |
-| `registerParallel(name, entries, maxConcurrency?, continueOnError?)` | Shorthand for `registerGroup(..., true, ...)`. |
-| `run()` | Executes all steps forward; triggers reverse-order `undo()` on failure unless `continueOnError` is enabled. |
-| `renderMarkdownTable()` | Returns the aligned GitHub Flavored Markdown status table (plus failure callouts if any). |
-| `renderErrorsMarkdown()` | Returns `> [!CAUTION]` blocks for failed `Execution` or `Rollback` steps. |
-| `writeStepSummary()` | Writes `renderMarkdownTable()` to `process.env.GITHUB_STEP_SUMMARY` when set. |
-| `print()` | Logs the rendered table to stdout and calls `writeStepSummary()`. |
+- **Reverse-Order Saga Rollback** — Automatically runs `undo()` on completed steps (and failed partial steps inside groups) in reverse order when a failure occurs.
+- **Sequential & Parallel Groups** — Nest `GroupCommand` chains inside `ParallelGroupCommand` forks with optional `maxConcurrency` limits, module `label` prefixes, and custom `subStep` numbering.
+- **Conditional Skipping (`shouldDo`)** — Return `false` to skip steps cleanly (`SKIPPED` / `N/A`) and exclude them from rollback.
+- **Teardown / Audit Mode (`continueOnError`)** — Run all steps forward without rollback and throw a composite error at the end.
+- **GitHub Actions `$GITHUB_STEP_SUMMARY`** — Automatically writes aligned Markdown status tables and `> [!CAUTION]` failure callouts on every state change.
 
-### `ICommand<TParams, TState>`
+---
 
-- `name: string` — Display name in the status table and failure callouts.
-- `shouldDo(): Promise<boolean> | boolean` — Return `false` to skip execution (`SKIPPED` / `N/A`).
-- `do(): Promise<void> | void` — Forward action.
-- `undo(): Promise<void> | void` — Compensating action invoked during rollback.
+## GitHub Step Summary Output
 
-### `GroupEntryOptions`
-
-Wrap a command inside a `GroupCommand` with extra metadata:
-
-```ts
-{
-  command: myCommand,
-  hasUndo: true,     // defaults to true
-  label: 'auth',     // prefixes row name as "[auth] <name>" and inherits down nested groups
-  subStep: '4.1',    // overrides positional step number (e.g. "2.1.1") and inherits down
-}
-```
-
-### Status Values
-
-- **Do (`StepStatus`)**: `PENDING` → `RUNNING` → `SUCCESS` | `FAILED` | `SKIPPED`
-- **Undo (`UndoStatus`)**: `-` | `N/A` | `SHIELDED` → `RUNNING` → `REVERTED` | `FAILED`
-
-## GitHub Actions Integration
-
-In a GitHub Actions workflow step, `CiWorkFlow` automatically detects `$GITHUB_STEP_SUMMARY` and updates the job summary on every step transition:
-
-```yaml
-- name: Run Deployment Pipeline
-  run: node scripts/deploy.ts
-```
-
-Example rendered output in GitHub Actions:
+When `GITHUB_STEP_SUMMARY` is set in GitHub Actions, `CiWorkFlow` renders:
 
 ```markdown
 ### Deployment Workflow Status Table
@@ -171,16 +100,31 @@ Example rendered output in GitHub Actions:
 | 2.2  | [billing] Run Migrations                | FAILED  | REVERTED |
 ```
 
-## Static Documentation & Simulator Page
+---
 
-Open [`docs/index.html`](docs/index.html) directly in any browser—or serve it locally:
+## Documentation
+
+Browse the full **Wiki Documentation & Interactive Simulator**:
+- [Overview & Concepts](https://thisispennyleung.github.io/saga-ci/#overview)
+- [Getting Started](https://thisispennyleung.github.io/saga-ci/#getting-started)
+- [Groups & Parallel Forks](https://thisispennyleung.github.io/saga-ci/#groups)
+- [Rollback & Error Handling](https://thisispennyleung.github.io/saga-ci/#rollback)
+- [API Reference](https://thisispennyleung.github.io/saga-ci/#api)
+- [Interactive Simulator](https://thisispennyleung.github.io/saga-ci/#simulator)
+
+---
+
+## Development
 
 ```bash
-python3 -m http.server 8080 --directory docs
+npm run typecheck        # Type-check src/ and examples/
+npm run build            # Compile dist/*.js and dist/*.d.ts
+npm test                 # Run unit tests (31 tests, Node 24+)
+npm run example:basic    # Run basic release pipeline example
+npm run example:rollback # Run parallel fork rollback example
+npm run example:continue # Run continueOnError teardown example
 ```
 
-The static page includes an interactive Saga simulator that steps through happy-path, parallel-fork rollback, undo-failure, and `continueOnError` scenarios while generating live GitHub Step Summary Markdown.
+## License
 
-## Naming Note
-
-This standalone extraction uses the project name **`saga-ci`** (matching the Command/Saga pattern in `ICommand.ts`). If you prefer a different package or repository name, `ci-saga`, `ci-workflow`, `step-saga`, or `rollforward` are easy drop-in alternatives—just update `"name"` in `package.json`.
+[MIT](LICENSE)
