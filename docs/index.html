@@ -26,6 +26,14 @@
       --purple-soft: #fbefff;
       --slate: #6e7781;
       --slate-soft: #eaeef2;
+      --tok-kw: #cf222e;
+      --tok-str: #0a3069;
+      --tok-com: #6e7781;
+      --tok-num: #0550ae;
+      --tok-type: #953800;
+      --tok-fn: #8250df;
+      --tok-prop: #0550ae;
+      --tok-md: #116329;
       --mono: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
     }
@@ -51,7 +59,24 @@
       --purple-soft: rgba(188, 140, 255, 0.15);
       --slate: #8b949e;
       --slate-soft: rgba(139, 148, 158, 0.15);
+      --tok-kw: #ff7b72;
+      --tok-str: #a5d6ff;
+      --tok-com: #8b949e;
+      --tok-num: #79c0ff;
+      --tok-type: #ffa657;
+      --tok-fn: #d2a8ff;
+      --tok-prop: #79c0ff;
+      --tok-md: #7ee787;
     }
+
+    .tok-kw { color: var(--tok-kw); font-weight: 500; }
+    .tok-str { color: var(--tok-str); }
+    .tok-com { color: var(--tok-com); font-style: italic; }
+    .tok-num { color: var(--tok-num); }
+    .tok-type { color: var(--tok-type); }
+    .tok-fn { color: var(--tok-fn); }
+    .tok-prop { color: var(--tok-prop); }
+    .tok-md { color: var(--tok-md); font-weight: 600; }
 
     * { box-sizing: border-box; }
 
@@ -1052,6 +1077,113 @@ npm publish --access public`)}
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
+    function tok(cls, text) {
+      return `<span class="${cls}">${escapeHtml(text)}</span>`;
+    }
+
+    function highlightTs(code) {
+      const keywords = new Set([
+        'import', 'from', 'export', 'const', 'let', 'var', 'function', 'return',
+        'async', 'await', 'new', 'if', 'else', 'throw', 'try', 'catch', 'finally',
+        'interface', 'type', 'class', 'extends', 'implements', 'public', 'private',
+        'readonly', 'true', 'false', 'null', 'undefined', 'void', 'unknown', 'boolean', 'string', 'number'
+      ]);
+      const re = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][A-Za-z0-9_$]*\b(?=\s*:)|\b[A-Za-z_$][A-Za-z0-9_$]*\b(?=\s*\()|\b[A-Z][A-Za-z0-9_$]*\b|\b[A-Za-z_$][A-Za-z0-9_$]*\b/g;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        const nextChar = code[idx + t.length];
+        if (t.startsWith('//') || t.startsWith('/*')) {
+          out += tok('tok-com', t);
+        } else if (t.startsWith("'") || t.startsWith('"') || t.startsWith('`')) {
+          out += tok('tok-str', t);
+        } else if (/^\d/.test(t)) {
+          out += tok('tok-num', t);
+        } else if (keywords.has(t)) {
+          out += tok('tok-kw', t);
+        } else if (code.slice(idx + t.length).match(/^\s*:/)) {
+          out += tok('tok-prop', t);
+        } else if (code.slice(idx + t.length).match(/^\s*\(/)) {
+          out += tok(/^[A-Z]/.test(t) ? 'tok-type' : 'tok-fn', t);
+        } else if (/^[A-Z]/.test(t)) {
+          out += tok('tok-type', t);
+        } else {
+          out += escapeHtml(t);
+        }
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function highlightBash(code) {
+      const cmds = new Set(['npm', 'git', 'node', 'npx', 'python3']);
+      const re = /#[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\s--?[A-Za-z0-9-]+|\b(?:npm|git|node|npx|python3)\b/g;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        if (t.startsWith('#')) out += tok('tok-com', t);
+        else if (t.startsWith("'") || t.startsWith('"')) out += tok('tok-str', t);
+        else if (cmds.has(t)) out += tok('tok-fn', t);
+        else if (t.trim().startsWith('-')) out += tok('tok-prop', t);
+        else out += escapeHtml(t);
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function highlightYaml(code) {
+      const re = /#[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|^[ \t-]*[A-Za-z0-9_.-]+(?=:)|\b(?:true|false)\b/gm;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        if (t.startsWith('#')) out += tok('tok-com', t);
+        else if (t.startsWith("'") || t.startsWith('"')) out += tok('tok-str', t);
+        else if (t === 'true' || t === 'false') out += tok('tok-num', t);
+        else out += tok('tok-prop', t);
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function highlightMarkdown(code) {
+      const re = /^#{1,6}[^\n]*|\[!CAUTION\]|```[^\n]*|\b(?:SUCCESS|REVERTED)\b|\b(?:FAILED|Error)\b|\b(?:PENDING|SKIPPED|RUNNING|N\/A)\b|\|/gm;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        if (t.startsWith('#')) out += tok('tok-md', t);
+        else if (t === '[!CAUTION]' || t === 'FAILED' || t === 'Error') out += tok('tok-kw', t);
+        else if (t === 'SUCCESS' || t === 'REVERTED') out += tok('tok-md', t);
+        else if (t === '|') out += tok('tok-com', t);
+        else out += tok('tok-prop', t);
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function highlightCode(lang, code) {
+      if (lang === 'ts' || lang === 'js') return highlightTs(code);
+      if (lang === 'bash' || lang === 'sh') return highlightBash(code);
+      if (lang === 'yaml' || lang === 'yml') return highlightYaml(code);
+      if (lang === 'markdown' || lang === 'md') return highlightMarkdown(code);
+      return escapeHtml(code);
+    }
+
     function codeBlock(lang, code) {
       const id = 'cb-' + Math.random().toString(36).slice(2, 9);
       return `
@@ -1060,7 +1192,7 @@ npm publish --access public`)}
             <span>${lang}</span>
             <button class="copy-btn" data-copy="${id}">Copy</button>
           </div>
-          <pre class="code" id="${id}">${escapeHtml(code)}</pre>
+          <pre class="code" id="${id}">${highlightCode(lang, code)}</pre>
         </div>
       `;
     }
