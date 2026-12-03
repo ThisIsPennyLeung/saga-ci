@@ -1,0 +1,69 @@
+name: "[Demo 6: Rollback Fail] Before (Multi-Job)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      fail_on_demo_error:
+        description: "Exit non-zero on intentional-failure jobs (true = native job failure; false = allow clean inspection)"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  allocate_ip:
+    name: "Step 1 - Allocate Static IP"
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "IP allocated"
+
+  create_database:
+    name: "Step 2 - Create Cloud Database"
+    needs: [allocate_ip]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Database created"
+
+  deploy_worker:
+    name: "Step 3 - Deploy Edge Worker (Fails)"
+    needs: [create_database]
+    runs-on: ubuntu-latest
+    outputs:
+      failed: ${{ steps.deploy_worker.outputs.failed }}
+    steps:
+      - id: deploy_worker
+        continue-on-error: ${{ !inputs.fail_on_demo_error }}
+        run: |
+          sleep 0.3
+          echo "failed=true" >> "$GITHUB_OUTPUT"
+          echo "Error: Worker bundle exceeded size limit" >&2
+          exit 1
+
+  undo_database:
+    name: "Undo Step 2 - Drop Cloud Database (Undo Fails)"
+    needs: [deploy_worker]
+    if: ${{ !cancelled() && (needs.deploy_worker.result == 'failure' || needs.deploy_worker.outputs.failed == 'true') }}
+    runs-on: ubuntu-latest
+    outputs:
+      failed: ${{ steps.undo_db.outputs.failed }}
+    steps:
+      - id: undo_db
+        continue-on-error: ${{ !inputs.fail_on_demo_error }}
+        run: |
+          sleep 0.2
+          echo "failed=true" >> "$GITHUB_OUTPUT"
+          echo "Error: Drop database refused (active lease)" >&2
+          exit 1
+
+  undo_ip:
+    name: "Undo Step 1 - Release Static IP (Best-Effort Continues)"
+    needs: [undo_database]
+    if: ${{ !cancelled() && (needs.undo_database.result == 'failure' || needs.undo_database.outputs.failed == 'true' || needs.undo_database.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "IP released"

@@ -1,0 +1,28 @@
+name: "[Demo 1: Happy] After (saga-ci)"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  run-saga-demo:
+    name: "Single-Job saga-ci (Happy)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run saga-ci Demo (Happy)
+        run: |
+          node scripts/demo-runner.ts \
+            --example happy \
+            --fail-on-error false \
+            --delay-ms 300

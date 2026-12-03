@@ -1,0 +1,121 @@
+import { test } from 'node:test';
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { CiWorkFlow, GroupCommand } from '../src/index.ts';
+import {
+  buildCiWorkflow,
+  STAGE_PAGES_STEP_NAME,
+  writeDeployOutput,
+} from '../scripts/ci-runner.ts';
+
+test('buildCiWorkflow configures dogfooded sequential, parallel, and Pages staging steps', () => {
+  const workflow = buildCiWorkflow();
+  const steps = workflow.getSteps();
+
+  assert.equal(steps.length, 5);
+  assert.equal(steps[0].command.name, 'Typecheck (tsc)');
+  assert.equal(steps[0].undoStatus, 'N/A');
+
+  assert.equal(steps[1].command.name, 'Build Package (dist)');
+  assert.equal(steps[1].undoStatus, '-');
+
+  assert.ok(steps[2].command instanceof GroupCommand);
+  assert.equal(steps[2].command.parallel, true);
+  assert.equal(steps[2].command.maxConcurrency, 4);
+  assert.deepEqual(
+    steps[2].command.items.map((item) => ({
+      label: item.label,
+      name: item.command.name,
+    })),
+    [
+      { label: 'test', name: 'Unit Tests' },
+      { label: 'exports', name: 'Verify Dist Exports' },
+      { label: 'examples', name: 'Smoke-Test Examples' },
+      { label: 'docs', name: 'Verify Wiki Docs' },
+    ]
+  );
+
+  assert.equal(steps[3].command.name, 'Verify npm Pack Contents');
+  assert.equal(steps[3].undoStatus, 'N/A');
+
+  assert.equal(steps[4].command.name, 'Stage Pages Site (docs -> _site)');
+  assert.equal(steps[4].undoStatus, '-');
+});
+
+test('Stage Pages Site step gates on refs/heads/main and cleans _site on undo', async () => {
+  const workflow = buildCiWorkflow();
+  const stageStep = workflow.getSteps()[4];
+  const prevRef = process.env.GITHUB_REF;
+
+  try {
+    process.env.GITHUB_REF = 'refs/heads/main';
+    assert.equal(await stageStep.command.shouldDo(), true);
+
+    process.env.GITHUB_REF = 'refs/heads/feature';
+    assert.equal(await stageStep.command.shouldDo(), false);
+
+    delete process.env.GITHUB_REF;
+    assert.equal(await stageStep.command.shouldDo(), false);
+  } finally {
+    if (prevRef === undefined) {
+      delete process.env.GITHUB_REF;
+    } else {
+      process.env.GITHUB_REF = prevRef;
+    }
+  }
+
+  const origCwd = process.cwd();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saga-ci-pages-test-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, '_site'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, '_site', 'index.html'), '<html></html>');
+    process.chdir(tmpDir);
+
+    await stageStep.command.undo();
+    assert.equal(fs.existsSync(path.join(tmpDir, '_site')), false);
+  } finally {
+    process.chdir(origCwd);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('writeDeployOutput writes deploy_pages flag to GITHUB_OUTPUT based on staging outcome', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saga-ci-output-test-'));
+  const outputPath = path.join(tmpDir, 'github-output.txt');
+
+  try {
+    const createStageWorkflow = async (shouldStage) => {
+      const wf = new CiWorkFlow();
+      wf.register(
+        {
+          name: STAGE_PAGES_STEP_NAME,
+          shouldDo: () => shouldStage,
+          do: () => {},
+          undo: () => {},
+        },
+        true
+      );
+      await wf.run();
+      return wf;
+    };
+
+    const mainWf = await createStageWorkflow(true);
+    assert.equal(writeDeployOutput(mainWf, outputPath, true), true);
+    assert.equal(fs.readFileSync(outputPath, 'utf-8'), 'deploy_pages=true\n');
+
+    fs.writeFileSync(outputPath, '', 'utf-8');
+    const skippedWf = await createStageWorkflow(false);
+    assert.equal(writeDeployOutput(skippedWf, outputPath, true), false);
+    assert.equal(fs.readFileSync(outputPath, 'utf-8'), 'deploy_pages=false\n');
+
+    fs.writeFileSync(outputPath, '', 'utf-8');
+    assert.equal(writeDeployOutput(mainWf, outputPath, false), false);
+    assert.equal(fs.readFileSync(outputPath, 'utf-8'), 'deploy_pages=false\n');
+
+    assert.equal(writeDeployOutput(mainWf, undefined, true), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

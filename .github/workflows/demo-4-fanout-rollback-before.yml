@@ -1,0 +1,121 @@
+name: "[Demo 4: Fan-out Rollback] Before (Multi-Job)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      fail_on_demo_error:
+        description: "Exit non-zero on intentional-failure jobs (true = native job failure; false = allow clean inspection)"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  enable_shield:
+    name: "Step 1 - Enable Maintenance Shield"
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Shield enabled"
+
+  auth_provision_db:
+    name: "Step 2.1 [auth] - Provision Database"
+    needs: [enable_shield]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[auth] Provision Database"
+
+  auth_run_migrations:
+    name: "Step 2.2 [auth] - Run Migrations"
+    needs: [auth_provision_db]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[auth] Run Migrations"
+
+  billing_provision_db:
+    name: "Step 2.1 [billing] - Provision Database"
+    needs: [enable_shield]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[billing] Provision Database"
+
+  billing_run_migrations:
+    name: "Step 2.2 [billing] - Run Migrations"
+    needs: [billing_provision_db]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[billing] Run Migrations"
+
+  switch_traffic:
+    name: "Step 3 - Switch Traffic & Finalize (Fails)"
+    needs: [auth_run_migrations, billing_run_migrations]
+    if: ${{ !cancelled() && needs.auth_run_migrations.result == 'success' && needs.billing_run_migrations.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      failed: ${{ steps.switch.outputs.failed }}
+    steps:
+      - id: switch
+        continue-on-error: ${{ !inputs.fail_on_demo_error }}
+        run: |
+          sleep 0.3
+          echo "failed=true" >> "$GITHUB_OUTPUT"
+          echo "Error: Traffic switch health probe failed (503)" >&2
+          exit 1
+
+  undo_auth_migrations:
+    name: "Undo 2.2 [auth] - Revert Migrations"
+    needs: [switch_traffic]
+    if: ${{ !cancelled() && (needs.switch_traffic.result == 'failure' || needs.switch_traffic.outputs.failed == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "[auth] Reverted migrations"
+
+  undo_auth_db:
+    name: "Undo 2.1 [auth] - Destroy Database"
+    needs: [undo_auth_migrations]
+    if: ${{ !cancelled() && needs.undo_auth_migrations.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "[auth] Destroyed database"
+
+  undo_billing_migrations:
+    name: "Undo 2.2 [billing] - Revert Migrations"
+    needs: [switch_traffic]
+    if: ${{ !cancelled() && (needs.switch_traffic.result == 'failure' || needs.switch_traffic.outputs.failed == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "[billing] Reverted migrations"
+
+  undo_billing_db:
+    name: "Undo 2.1 [billing] - Destroy Database"
+    needs: [undo_billing_migrations]
+    if: ${{ !cancelled() && needs.undo_billing_migrations.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "[billing] Destroyed database"
+
+  undo_shield:
+    name: "Undo Step 1 - Disable Maintenance Shield"
+    needs: [undo_auth_db, undo_billing_db]
+    if: ${{ !cancelled() && (needs.undo_auth_db.result == 'success' || needs.undo_billing_db.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "Shield disabled"

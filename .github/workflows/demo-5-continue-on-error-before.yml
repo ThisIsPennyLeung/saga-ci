@@ -1,0 +1,51 @@
+name: "[Demo 5: Continue on Error] Before (Multi-Job)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      fail_on_demo_error:
+        description: "Exit non-zero on intentional-failure jobs (true = native job failure; false = allow clean inspection)"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  drain_traffic:
+    name: "Step 1 - Drain Traffic from Edge"
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Traffic drained"
+
+  delete_container:
+    name: "Step 2 - Delete Preview Container (Fails)"
+    needs: [drain_traffic]
+    runs-on: ubuntu-latest
+    steps:
+      - id: del_container
+        continue-on-error: ${{ !inputs.fail_on_demo_error }}
+        run: |
+          sleep 0.3
+          echo "Error: Preview container already terminated (404)" >&2
+          exit 1
+
+  delete_dns:
+    name: "Step 3 - Delete Preview DNS Record"
+    needs: [delete_container]
+    if: ${{ !cancelled() && (needs.delete_container.result == 'success' || needs.delete_container.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "DNS record deleted"
+
+  purge_cache:
+    name: "Step 4 - Purge Edge Cache"
+    needs: [delete_dns]
+    if: ${{ !cancelled() && (needs.delete_dns.result == 'success' || needs.delete_dns.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Edge cache purged"

@@ -1,0 +1,58 @@
+name: "[Demo 3: Fan-out] Before (Multi-Job)"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  enable_shield:
+    name: "Step 1 - Enable Maintenance Shield"
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Shield enabled"
+
+  auth_provision_db:
+    name: "Step 2.1 [auth] - Provision Database"
+    needs: [enable_shield]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[auth] Provision Database"
+
+  auth_run_migrations:
+    name: "Step 2.2 [auth] - Run Migrations"
+    needs: [auth_provision_db]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[auth] Run Migrations"
+
+  billing_provision_db:
+    name: "Step 2.1 [billing] - Provision Database"
+    needs: [enable_shield]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[billing] Provision Database"
+
+  billing_run_migrations:
+    name: "Step 2.2 [billing] - Run Migrations"
+    needs: [billing_provision_db]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "[billing] Run Migrations"
+
+  switch_traffic:
+    name: "Step 3 - Switch Traffic & Finalize"
+    needs: [auth_run_migrations, billing_run_migrations]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Traffic switched"

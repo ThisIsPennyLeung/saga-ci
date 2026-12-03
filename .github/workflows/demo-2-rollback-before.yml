@@ -1,0 +1,72 @@
+name: "[Demo 2: Rollback] Before (Multi-Job)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      fail_on_demo_error:
+        description: "Exit non-zero on intentional-failure jobs (true = native job failure; false = allow clean inspection)"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  preflight:
+    name: "Step 1 - Preflight Check"
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Preflight passed"
+
+  enable_shield:
+    name: "Step 2 - Enable Maintenance Shield"
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Shield enabled"
+
+  provision_preview:
+    name: "Step 3 - Provision Preview Environment"
+    needs: [enable_shield]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Preview provisioned"
+
+  run_smoke_tests:
+    name: "Step 4 - Run Smoke Tests (Fails)"
+    needs: [provision_preview]
+    runs-on: ubuntu-latest
+    outputs:
+      failed: ${{ steps.smoke.outputs.failed }}
+    steps:
+      - id: smoke
+        continue-on-error: ${{ !inputs.fail_on_demo_error }}
+        run: |
+          sleep 0.3
+          echo "failed=true" >> "$GITHUB_OUTPUT"
+          echo "Error: Healthcheck returned HTTP 503" >&2
+          exit 1
+
+  undo_preview:
+    name: "Undo Step 3 - Destroy Preview Environment"
+    needs: [run_smoke_tests]
+    if: ${{ !cancelled() && (needs.run_smoke_tests.result == 'failure' || needs.run_smoke_tests.outputs.failed == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "Preview destroyed"
+
+  undo_shield:
+    name: "Undo Step 2 - Disable Maintenance Shield"
+    needs: [undo_preview]
+    if: ${{ !cancelled() && (needs.undo_preview.result == 'success' || needs.undo_preview.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.2
+          echo "Shield disabled"

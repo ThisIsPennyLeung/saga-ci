@@ -1,0 +1,36 @@
+name: "[Demo 2: Rollback] After (saga-ci)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      fail_on_demo_error:
+        description: "Exit non-zero when the intentional-failure demo triggers an error"
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  run-saga-demo:
+    name: "Single-Job saga-ci (Rollback)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run saga-ci Demo (Rollback)
+        env:
+          DEMO_FAIL_ON_ERROR: ${{ inputs.fail_on_demo_error }}
+        run: |
+          node scripts/demo-runner.ts \
+            --example rollback \
+            --fail-on-error "$DEMO_FAIL_ON_ERROR" \
+            --delay-ms 300

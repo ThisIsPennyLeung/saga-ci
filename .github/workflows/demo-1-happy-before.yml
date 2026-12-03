@@ -1,0 +1,41 @@
+name: "[Demo 1: Happy] Before (Multi-Job)"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  preflight:
+    name: "Step 1 - Preflight Environment Check"
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Preflight Environment Check: OK"
+
+  warm_cache:
+    name: "Step 2 - Warm Dependency Cache (Skipped)"
+    needs: [preflight]
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Already warm"
+
+  build_bundle:
+    name: "Step 3 - Build Service Bundle"
+    needs: [warm_cache]
+    if: ${{ !cancelled() && (needs.warm_cache.result == 'success' || needs.warm_cache.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Bundle built"
+
+  promote_release:
+    name: "Step 4 - Promote Release v1.4.0"
+    needs: [build_bundle]
+    if: ${{ !cancelled() && needs.build_bundle.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sleep 0.3
+          echo "Promoted v1.4.0"

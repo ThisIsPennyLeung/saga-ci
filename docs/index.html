@@ -1,0 +1,2591 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>saga-ci Wiki — Documentation</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-sidebar: #f6f8fa;
+      --bg-code: #f6f8fa;
+      --bg-elevated: #ffffff;
+      --border: #d0d7de;
+      --border-muted: #e5e9ef;
+      --text: #1f2328;
+      --text-muted: #59636e;
+      --accent: #0969da;
+      --accent-soft: #ddf4ff;
+      --green: #1a7f37;
+      --green-soft: #dafbe1;
+      --red: #cf222e;
+      --red-soft: #ffebe9;
+      --amber: #9a6700;
+      --amber-soft: #fff8c5;
+      --purple: #8250df;
+      --purple-soft: #fbefff;
+      --slate: #6e7781;
+      --slate-soft: #eaeef2;
+      --tok-kw: #cf222e;
+      --tok-str: #0a3069;
+      --tok-com: #6e7781;
+      --tok-num: #0550ae;
+      --tok-type: #953800;
+      --tok-fn: #8250df;
+      --tok-prop: #0550ae;
+      --tok-md: #116329;
+      --mono: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0d1117;
+      --bg-sidebar: #161b22;
+      --bg-code: #161b22;
+      --bg-elevated: #161b22;
+      --border: #30363d;
+      --border-muted: #21262d;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-soft: rgba(56, 139, 253, 0.15);
+      --green: #3fb950;
+      --green-soft: rgba(63, 185, 80, 0.15);
+      --red: #f85149;
+      --red-soft: rgba(248, 81, 73, 0.15);
+      --amber: #d29922;
+      --amber-soft: rgba(210, 153, 34, 0.15);
+      --purple: #bc8cff;
+      --purple-soft: rgba(188, 140, 255, 0.15);
+      --slate: #8b949e;
+      --slate-soft: rgba(139, 148, 158, 0.15);
+      --tok-kw: #ff7b72;
+      --tok-str: #a5d6ff;
+      --tok-com: #8b949e;
+      --tok-num: #79c0ff;
+      --tok-type: #ffa657;
+      --tok-fn: #d2a8ff;
+      --tok-prop: #79c0ff;
+      --tok-md: #7ee787;
+    }
+
+    .tok-kw { color: var(--tok-kw); font-weight: 500; }
+    .tok-str { color: var(--tok-str); }
+    .tok-com { color: var(--tok-com); font-style: italic; }
+    .tok-num { color: var(--tok-num); }
+    .tok-type { color: var(--tok-type); }
+    .tok-fn { color: var(--tok-fn); }
+    .tok-prop { color: var(--tok-prop); }
+    .tok-md { color: var(--tok-md); font-weight: 600; }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      font-size: 15px;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Top Wiki Navbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      height: 58px;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      gap: 16px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .menu-btn {
+      display: none;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .brand svg { color: var(--accent); }
+
+    .version-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-wrap {
+      position: relative;
+      width: 240px;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .search-input:focus { border-color: var(--accent); }
+
+    .search-results {
+      position: absolute;
+      top: 36px;
+      left: 0;
+      right: 0;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      display: none;
+      max-height: 280px;
+      overflow-y: auto;
+      z-index: 40;
+    }
+
+    .search-results.open { display: block; }
+
+    .search-item {
+      padding: 8px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid var(--border-muted);
+      font-size: 13px;
+    }
+
+    .search-item:last-child { border-bottom: none; }
+    .search-item:hover { background: var(--accent-soft); }
+    .search-item small { display: block; color: var(--text-muted); font-size: 11px; }
+
+    .icon-btn {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn:hover { border-color: var(--accent); text-decoration: none; }
+
+    /* Wiki 3-Column Layout */
+    .layout {
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr) 210px;
+      max-width: 1360px;
+      margin: 0 auto;
+      min-height: calc(100vh - 58px);
+    }
+
+    /* Left Sidebar */
+    .sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      padding: 20px 14px;
+      position: sticky;
+      top: 58px;
+      height: calc(100vh - 58px);
+      overflow-y: auto;
+    }
+
+    .nav-group { margin-bottom: 20px; }
+
+    .nav-group-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      padding: 0 10px 6px;
+    }
+
+    .nav-link {
+      display: block;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 14px;
+      color: var(--text);
+      margin-bottom: 2px;
+      cursor: pointer;
+      border-left: 3px solid transparent;
+    }
+
+    .nav-link:hover {
+      background: var(--border-muted);
+      text-decoration: none;
+    }
+
+    .nav-link.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+      border-left-color: var(--accent);
+    }
+
+    /* Main Article */
+    .article-wrap {
+      padding: 32px 44px 64px;
+      max-width: 880px;
+      width: 100%;
+    }
+
+    .breadcrumb {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .article h1 {
+      font-size: 30px;
+      line-height: 1.25;
+      margin: 0 0 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-muted);
+      letter-spacing: -0.02em;
+    }
+
+    .article h2 {
+      font-size: 21px;
+      margin: 28px 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-muted);
+    }
+
+    .article h3 {
+      font-size: 16px;
+      margin: 20px 0 8px;
+    }
+
+    .article p { margin: 0 0 14px; }
+    .article ul, .article ol { margin: 0 0 16px; padding-left: 22px; }
+    .article li { margin-bottom: 6px; }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.87em;
+      background: var(--bg-code);
+      border: 1px solid var(--border-muted);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+
+    code.code-st-success { background: var(--green-soft); color: var(--green); border-color: transparent; font-weight: 600; }
+    code.code-st-failed { background: var(--red-soft); color: var(--red); border-color: transparent; font-weight: 600; }
+    code.code-st-skipped { background: var(--purple-soft); color: var(--purple); border-color: transparent; font-weight: 600; }
+    code.code-st-running { background: var(--amber-soft); color: var(--amber); border-color: transparent; font-weight: 600; }
+    code.code-st-pending { background: var(--slate-soft); color: var(--slate); border-color: transparent; font-weight: 600; }
+    code.code-st-reverted { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+    code.code-st-shielded { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+    code.code-st-na { background: transparent; color: var(--slate); border-color: var(--border); font-weight: 600; }
+
+    code.code-fn { color: var(--tok-fn); }
+    code.code-type { color: var(--tok-type); }
+    code.code-kw { color: var(--tok-kw); }
+    code.code-prop { color: var(--tok-prop); }
+    code.code-accent { color: var(--accent); font-weight: 600; }
+    code.code-ts { white-space: nowrap; }
+
+    .code-wrap {
+      position: relative;
+      margin: 12px 0 18px;
+    }
+
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--bg-sidebar);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      padding: 5px 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .copy-btn {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { border-color: var(--accent); }
+
+    pre.code {
+      margin: 0;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 0 0 8px 8px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    pre.code.no-head { border-radius: 8px; }
+
+    /* Callouts */
+    .callout {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    .callout.tip { border-left-color: var(--green); background: var(--green-soft); }
+    .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+
+    /* Tables */
+    table.wiki-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0 20px;
+      font-size: 14px;
+    }
+
+    table.wiki-table th,
+    table.wiki-table td {
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      text-align: left;
+    }
+
+    table.wiki-table th {
+      background: var(--bg-sidebar);
+      font-weight: 600;
+    }
+
+    /* Diagram Card */
+    .diagram-box {
+      background: var(--bg-sidebar);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 16px 0 20px;
+      overflow-x: auto;
+    }
+
+    /* Page Pager */
+    .pager {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+    }
+
+    .pager-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      cursor: pointer;
+      background: var(--bg);
+    }
+
+    .pager-card:hover { border-color: var(--accent); }
+    .pager-card.next { text-align: right; }
+    .pager-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .pager-title { font-weight: 600; color: var(--accent); font-size: 14px; }
+
+    /* Right On-This-Page TOC */
+    .toc {
+      padding: 28px 16px;
+      position: sticky;
+      top: 58px;
+      height: calc(100vh - 58px);
+      overflow-y: auto;
+      font-size: 12.5px;
+    }
+
+    .toc-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .toc a {
+      display: block;
+      color: var(--text-muted);
+      padding: 4px 0;
+      cursor: pointer;
+    }
+
+    .toc a:hover { color: var(--text); text-decoration: none; }
+    .toc a.sub { padding-left: 12px; font-size: 12px; }
+
+    /* Simulator Styles */
+    .sim-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--bg);
+      margin-top: 14px;
+    }
+
+    .sim-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .preset-group { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .preset-btn {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-muted);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .preset-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .badge-PENDING { background: var(--slate-soft); color: var(--slate); }
+    .badge-RUNNING { background: var(--amber-soft); color: var(--amber); }
+    .badge-SUCCESS { background: var(--green-soft); color: var(--green); }
+    .badge-FAILED  { background: var(--red-soft); color: var(--red); }
+    .badge-SKIPPED { background: var(--purple-soft); color: var(--purple); }
+    .badge-REVERTED { background: var(--accent-soft); color: var(--accent); }
+    .badge-NA { border: 1px solid var(--border); color: var(--slate); }
+
+    .sim-split {
+      display: grid;
+      grid-template-columns: 1fr;
+      border-top: 1px solid var(--border-muted);
+    }
+
+    .sim-pane { padding: 14px 16px; min-width: 0; }
+    .sim-pane + .sim-pane { border-top: 1px solid var(--border); }
+
+    .log-box {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      height: 150px;
+      overflow-y: auto;
+    }
+
+    /* GitHub Example Showcase & Lightbox */
+    .runs-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--bg);
+      margin-top: 14px;
+    }
+
+    .runs-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .runs-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .runs-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-muted);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .runs-tab.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .runs-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--slate-soft);
+      color: var(--text);
+    }
+
+    .runs-tab.active .runs-pill {
+      background: var(--bg);
+      color: var(--accent);
+    }
+
+    .runs-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .runs-stage {
+      padding: 14px 16px;
+    }
+
+    .runs-caption {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .runs-preview-btn {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0d1117;
+      cursor: zoom-in;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    }
+
+    .runs-preview-btn:hover {
+      border-color: var(--accent);
+    }
+
+    .runs-preview-img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .runs-note {
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(13, 17, 23, 0.86);
+      padding: 20px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lightbox-dialog {
+      width: min(1240px, 100%);
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+
+    .lightbox-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .lightbox-body {
+      overflow: auto;
+      background: #0d1117;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .lightbox-img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 6px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 240px minmax(0, 1fr); }
+      .toc { display: none; }
+    }
+
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+      .menu-btn { display: inline-block; }
+      .search-wrap { display: none; }
+      .sidebar {
+        display: none;
+        position: fixed;
+        top: 58px;
+        left: 0;
+        width: 260px;
+        z-index: 35;
+        box-shadow: 4px 0 20px rgba(0, 0, 0, 0.2);
+      }
+      .sidebar.open { display: block; }
+      .article-wrap { padding: 24px 18px 48px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="menu-btn" id="menuBtn">&#9776; Menu</button>
+      <a class="brand" href="#overview">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+          <path d="M2 17l10 5 10-5"></path>
+          <path d="M2 12l10 5 10-5"></path>
+        </svg>
+        <span>saga-ci Wiki</span>
+      </a>
+      <span class="version-pill">v1.0.0</span>
+    </div>
+
+    <div class="topbar-right">
+      <div class="search-wrap">
+        <input class="search-input" id="searchInput" type="search" placeholder="Search wiki..." autocomplete="off" />
+        <div class="search-results" id="searchResults"></div>
+      </div>
+      <button class="icon-btn" id="themeBtn" title="Toggle light/dark theme">Dark</button>
+      <a class="icon-btn" href="https://github.com/ThisIsPennyLeung/saga-ci" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="article-wrap">
+      <div class="breadcrumb" id="breadcrumb"></div>
+      <article class="article" id="article"></article>
+      <div class="pager" id="pager"></div>
+    </main>
+    <aside class="toc" id="toc"></aside>
+  </div>
+
+  <div class="lightbox" id="imgLightbox" role="dialog" aria-modal="true" aria-labelledby="lightboxTitle">
+    <div class="lightbox-dialog">
+      <div class="lightbox-bar">
+        <div>
+          <strong id="lightboxTitle"></strong>
+          <span id="lightboxMeta" style="margin-left:10px;font-size:12px;color:var(--text-muted);"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <a class="icon-btn" id="lightboxLink" href="#" target="_blank" rel="noopener">Open Run on GitHub &rarr;</a>
+          <button class="icon-btn" id="lightboxClose" type="button" aria-label="Close preview">&times; Close</button>
+        </div>
+      </div>
+      <div class="lightbox-body">
+        <img class="lightbox-img" id="lightboxImg" src="" alt="" />
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PAGES = [
+      {
+        id: 'overview',
+        group: 'Introduction',
+        title: 'Overview',
+        summary: 'What saga-ci is, how the Saga pattern works in CI/CD, and when to use it.',
+        render: () => `
+          <h1>saga-ci Overview</h1>
+          <p>
+            <strong>saga-ci</strong> is a zero-dependency Node.js and TypeScript workflow engine built around the
+            <strong>Command / Saga pattern</strong>. It turns multi-step deployments, infrastructure provisioning,
+            and release pipelines into deterministic, reversible workflows with real-time Markdown reporting.
+          </p>
+
+          <div class="callout">
+            <span class="callout-title">Why use a Saga workflow in CI?</span>
+            Standard CI scripts stop when a step fails, leaving half-created databases, DNS records, or preview environments behind.
+            In <code>saga-ci</code>, every step pairs a forward action (<code>do()</code>) with a compensating action (<code>undo()</code>),
+            so failures automatically roll back completed work in reverse order.
+          </div>
+
+          <h2>Background</h2>
+          <p>
+            Coordinating parallel fan-outs, conditional steps, and failure rollbacks across separate GitHub Actions jobs
+            (<code>needs:</code>, <code>strategy.matrix</code>, <code>if: failure()</code>) is slow and brittle. Every extra job pays
+            runner queue time, VM startup, <code>actions/checkout</code>, and dependency setup overhead, while unwinding partial failures
+            across jobs forces you to pass outputs or artifacts into ad-hoc cleanup YAML.
+          </p>
+          <p>
+            <strong>saga-ci</strong> moves that entire workflow inside a <strong>single GitHub Actions job</strong>, running
+            sequential and concurrent steps in one Node.js/TypeScript process with automatic reverse-order compensation.
+          </p>
+          <table class="wiki-table">
+            <thead>
+              <tr><th>Concern</th><th>Multi-Job GitHub Actions YAML</th><th>Single-Job <code>saga-ci</code></th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Parallelism</strong></td><td>Spawns a separate runner VM per job (queue + checkout + setup each time)</td><td>Runs concurrent branches in-process with <code>maxConcurrency</code> on one runner</td></tr>
+              <tr><td><strong>Conditional skips</strong></td><td><code>if:</code> expressions scattered across jobs and step outputs</td><td>Local <code>shouldDo()</code> logic with typed state</td></tr>
+              <tr><td><strong>Rollback on failure</strong></td><td>Fragile <code>if: failure()</code> cleanup jobs with cross-job artifact wiring</td><td>Automatic reverse-order <code>undo()</code> across completed and partial group steps</td></tr>
+              <tr><td><strong>Visibility</strong></td><td>Split across separate job logs in the workflow graph</td><td>Unified live Markdown table in <code>$GITHUB_STEP_SUMMARY</code></td></tr>
+            </tbody>
+          </table>
+
+          <h2>How Execution &amp; Rollback Flow</h2>
+          <div class="diagram-box">
+            <svg viewBox="0 0 760 155" width="100%" height="auto" style="max-width:740px;display:block;">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor"></path>
+                </marker>
+              </defs>
+              <g font-family="sans-serif" font-size="12" text-anchor="middle">
+                <rect x="10" y="18" width="140" height="44" rx="8" fill="#ddf4ff" stroke="#0969da"></rect>
+                <text x="80" y="44" fill="#1f2328" font-weight="600">1. Preflight (N/A)</text>
+
+                <line x1="150" y1="40" x2="195" y2="40" stroke="#1a7f37" stroke-width="2" marker-end="url(#arrow)"></line>
+
+                <rect x="200" y="18" width="150" height="44" rx="8" fill="#dafbe1" stroke="#1a7f37"></rect>
+                <text x="275" y="44" fill="#1f2328" font-weight="600">2. Create DB (do)</text>
+
+                <line x1="350" y1="40" x2="395" y2="40" stroke="#1a7f37" stroke-width="2" marker-end="url(#arrow)"></line>
+
+                <rect x="400" y="18" width="160" height="44" rx="8" fill="#dafbe1" stroke="#1a7f37"></rect>
+                <text x="480" y="44" fill="#1f2328" font-weight="600">3. Migrate (do)</text>
+
+                <line x1="560" y1="40" x2="605" y2="40" stroke="#cf222e" stroke-width="2" marker-end="url(#arrow)"></line>
+
+                <rect x="610" y="18" width="140" height="44" rx="8" fill="#ffebe9" stroke="#cf222e"></rect>
+                <text x="680" y="44" fill="#cf222e" font-weight="700">4. Deploy FAILS</text>
+
+                <path d="M 680 62 L 680 112 L 564 112" fill="none" stroke="#cf222e" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrow)"></path>
+
+                <rect x="400" y="90" width="160" height="44" rx="8" fill="#fff8c5" stroke="#9a6700"></rect>
+                <text x="480" y="116" fill="#1f2328" font-weight="600">3. Revert Migrate (undo)</text>
+
+                <line x1="400" y1="112" x2="355" y2="112" stroke="#9a6700" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrow)"></line>
+
+                <rect x="200" y="90" width="150" height="44" rx="8" fill="#fff8c5" stroke="#9a6700"></rect>
+                <text x="275" y="116" fill="#1f2328" font-weight="600">2. Drop DB (undo)</text>
+              </g>
+            </svg>
+          </div>
+
+          <h2>Core Capabilities</h2>
+          <ul>
+            <li><strong>Reverse-order compensation</strong> across sequential steps, parallel groups, and nested branch chains.</li>
+            <li><strong>Conditional execution</strong> via <code>shouldDo()</code> to skip converged steps without rolling them back later.</li>
+            <li><strong>Bounded concurrency</strong> (<code>maxConcurrency</code>) for parallel build/deploy waves.</li>
+            <li><strong>Teardown mode</strong> (<code>continueOnError: true</code>) for cleanup or diagnostic runs where every step must execute.</li>
+            <li><strong>GitHub Actions integration</strong> via automatic <code>$GITHUB_STEP_SUMMARY</code> Markdown tables and <code>[!CAUTION]</code> error callouts.</li>
+          </ul>
+        `
+      },
+      {
+        id: 'getting-started',
+        group: 'Introduction',
+        title: 'Getting Started',
+        summary: 'Install saga-ci from npm and run your first workflow.',
+        render: () => `
+          <h1>Getting Started</h1>
+          <p>Install <code>saga-ci</code> into any Node.js or TypeScript project (Node.js <code>&gt;=24.0.0</code>).</p>
+
+          <h2>Installation</h2>
+          ${codeBlock('bash', 'npm install saga-ci')}
+
+          <h2>Your First Workflow</h2>
+          <p>Create a script (for example <code>deploy.ts</code> or <code>deploy.mjs</code>) and register steps on a <code>CiWorkFlow</code> instance:</p>
+          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+
+const workflow = new CiWorkFlow();
+
+// Step 1: Read-only check (hasUndo = false -> Undo is N/A)
+workflow.register(
+  {
+    name: 'Validate Environment',
+    shouldDo: () => true,
+    do: async () => {
+      if (!process.env.API_TOKEN) throw new Error('Missing API_TOKEN');
+    },
+    undo: () => {},
+  },
+  false
+);
+
+// Step 2: Reversible action
+workflow.register({
+  name: 'Create Preview Environment',
+  shouldDo: () => true,
+  do: async () => {
+    console.log('Preview created');
+  },
+  undo: async () => {
+    console.log('Preview deleted');
+  },
+});
+
+await workflow.run();`)}
+
+          <h2>Using with GitHub Actions</h2>
+          <p>
+            No extra configuration is needed inside GitHub Actions. Whenever <code>process.env.GITHUB_STEP_SUMMARY</code> is set,
+            <code>CiWorkFlow</code> updates the job summary table automatically on every step transition.
+          </p>
+          ${codeBlock('yaml', `jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Run Release Saga
+        run: node scripts/deploy.ts`)}
+        `
+      },
+      {
+        id: 'example-happy',
+        group: 'Examples',
+        title: 'Happy Example',
+        simId: 'happy',
+        summary: 'Sequential steps with shouldDo() skipping and hasUndo: false (N/A) completing cleanly.',
+        render: () => `
+          <h1>Happy Example</h1>
+          <p>
+            A sequential release pipeline where Step 1 is read-only (<code>hasUndo: false</code> &rarr; <code>N/A</code>),
+            Step 2 skips via <code>shouldDo()</code> returning <code>false</code> (<code>SKIPPED</code> / <code>N/A</code>),
+            and Steps 3&ndash;4 complete successfully.
+          </p>
+
+          <h2>Interactive Simulator</h2>
+          ${simulatorWidget('Happy Path + Skip Simulation')}
+
+          <h2>TypeScript Code</h2>
+          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+
+const workflow = new CiWorkFlow();
+
+workflow.register(
+  {
+    name: 'Preflight Environment Check',
+    shouldDo: () => true,
+    do: async () => console.log('Preflight OK'),
+    undo: () => {},
+  },
+  false // read-only: Undo is N/A
+);
+
+workflow.register({
+  name: 'Warm Dependency Cache',
+  shouldDo: () => false, // already warm -> SKIPPED, Undo becomes N/A
+  do: async () => console.log('Warming cache'),
+  undo: async () => console.log('Clearing cache'),
+});
+
+workflow.register({
+  name: 'Build Service Bundle',
+  shouldDo: () => true,
+  do: async () => console.log('Bundle built'),
+  undo: async () => console.log('Bundle removed'),
+});
+
+workflow.register({
+  name: 'Promote Release v1.4.0',
+  shouldDo: () => true,
+  do: async () => console.log('Promoted v1.4.0'),
+  undo: async () => console.log('Demoted v1.4.0'),
+});
+
+await workflow.run();`)}
+
+          ${realRunsWidget('happy')}
+        `
+      },
+      {
+        id: 'example-rollback',
+        group: 'Examples',
+        title: 'Rollback Example',
+        simId: 'rollback',
+        summary: 'Sequential failure triggers reverse-order undo() for completed earlier steps.',
+        render: () => `
+          <h1>Rollback Example</h1>
+          <p>
+            When Step 4 (a top-level plain step) throws during <code>do()</code>, forward execution halts immediately.
+            <code>CiWorkFlow</code> leaves the failed plain step at <code>Undo: -</code> (only previously succeeded top-level
+            steps need compensation) and invokes <code>undo()</code> backwards from Step 3 to Step 2, skipping Step 1 (<code>N/A</code>).
+          </p>
+
+          <h2>Interactive Simulator</h2>
+          ${simulatorWidget('Sequential Rollback Simulation')}
+
+          <h2>TypeScript Code</h2>
+          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+
+const workflow = new CiWorkFlow();
+
+workflow.register(
+  {
+    name: 'Preflight Check',
+    shouldDo: () => true,
+    do: async () => console.log('Preflight passed'),
+    undo: () => {},
+  },
+  false
+);
+
+workflow.register({
+  name: 'Enable Maintenance Shield',
+  shouldDo: () => true,
+  do: async () => console.log('Shield enabled'),
+  undo: async () => console.log('Shield disabled'),
+});
+
+workflow.register({
+  name: 'Provision Preview Environment',
+  shouldDo: () => true,
+  do: async () => console.log('Preview provisioned'),
+  undo: async () => console.log('Preview destroyed'),
+});
+
+workflow.register({
+  name: 'Run Smoke Tests',
+  shouldDo: () => true,
+  do: async () => {
+    throw new Error('Healthcheck returned HTTP 503');
+  },
+  undo: async () => console.log('Not called for failed plain top-level step'),
+});
+
+await workflow.run();`)}
+
+          ${realRunsWidget('rollback')}
+        `
+      },
+      {
+        id: 'example-fanout',
+        group: 'Examples',
+        title: 'Fan-out Example',
+        simId: 'fanout',
+        summary: 'Concurrent 1 --> (2.1-->2.2, 2.1-->2.2) --> 3 fork that waits for both branches before step 3.',
+        render: () => `
+          <h1>Fan-out Example</h1>
+          <p>
+            Topology: <code>1 --&gt; (2.1--&gt;2.2, 2.1--&gt;2.2) --&gt; 3</code>.
+            After Step 1 finishes, <code>registerParallel()</code> runs the <code>auth</code> and <code>billing</code>
+            sequential chains concurrently. Inside each chain, <code>2.1</code> runs before <code>2.2</code>, and
+            Step 3 starts only after both parallel branches finish.
+          </p>
+
+          <pre class="code no-head" style="margin:12px 0;">              +--&gt; [2.1 auth]    --&gt; [2.2 auth]    --+
+[1. Shield] --+                                      +--&gt; [3. Switch Traffic]
+              +--&gt; [2.1 billing] --&gt; [2.2 billing] --+</pre>
+
+          <h2>Interactive Simulator</h2>
+          ${simulatorWidget('Parallel Fan-out Simulation (1 -> (2.1->2.2, 2.1->2.2) -> 3)')}
+
+          <h2>TypeScript Code</h2>
+          ${codeBlock('ts', `import { CiWorkFlow, GroupCommand } from 'saga-ci';
+
+const workflow = new CiWorkFlow();
+
+workflow.register({
+  name: 'Enable Maintenance Shield',
+  shouldDo: () => true,
+  do: async () => console.log('Shield enabled'),
+  undo: async () => console.log('Shield disabled'),
+});
+
+const authChain = new GroupCommand('auth-chain', [
+  { command: provisionAuthDb, label: 'auth', subStep: '2.1' },
+  { command: migrateAuthDb, label: 'auth', subStep: '2.2' },
+]);
+
+const billingChain = new GroupCommand('billing-chain', [
+  { command: provisionBillingDb, label: 'billing', subStep: '2.1' },
+  { command: migrateBillingDb, label: 'billing', subStep: '2.2' },
+]);
+
+workflow.registerParallel('Microservice Rollout Fork', [authChain, billingChain]);
+
+workflow.register({
+  name: 'Switch Traffic & Finalize',
+  shouldDo: () => true,
+  do: async () => console.log('Traffic switched'),
+  undo: async () => console.log('Traffic restored'),
+});
+
+await workflow.run();`)}
+
+          ${realRunsWidget('fanout')}
+        `
+      },
+      {
+        id: 'example-fanout-rollback',
+        group: 'Examples',
+        title: 'Fan-out Rollback Example',
+        simId: 'fanoutRollback',
+        summary: 'Step 3 failure after parallel fork triggers reverse-order rollback of both branches + step 1.',
+        render: () => `
+          <h1>Fan-out Rollback Example</h1>
+          <p>
+            Same <code>1 --&gt; (2.1--&gt;2.2, 2.1--&gt;2.2) --&gt; 3</code> topology, except both parallel branches succeed and
+            Step 3 (<code>Switch Traffic &amp; Finalize</code>) fails. Because Step 3 is a failed plain top-level step,
+            its <code>undo()</code> is not invoked (<code>Undo = -</code>), and <code>CiWorkFlow</code> compensates both
+            completed <code>(2.2 -&gt; 2.1)</code> branches plus Step 1 in reverse order.
+          </p>
+
+          <h2>Interactive Simulator</h2>
+          ${simulatorWidget('Parallel Fan-out Rollback Simulation')}
+
+          <h2>TypeScript Code</h2>
+          ${codeBlock('ts', `import { CiWorkFlow, GroupCommand } from 'saga-ci';
+
+const workflow = new CiWorkFlow();
+
+workflow.register({
+  name: 'Enable Maintenance Shield',
+  shouldDo: () => true,
+  do: async () => console.log('Shield enabled'),
+  undo: async () => console.log('Shield disabled'),
+});
+
+const authChain = new GroupCommand('auth-chain', [
+  { command: provisionAuthDb, label: 'auth', subStep: '2.1' },
+  { command: migrateAuthDb, label: 'auth', subStep: '2.2' },
+]);
+
+const billingChain = new GroupCommand('billing-chain', [
+  { command: provisionBillingDb, label: 'billing', subStep: '2.1' },
+  { command: migrateBillingDb, label: 'billing', subStep: '2.2' },
+]);
+
+workflow.registerParallel('Microservice Rollout Fork', [authChain, billingChain]);
+
+workflow.register({
+  name: 'Switch Traffic & Finalize',
+  shouldDo: () => true,
+  do: async () => {
+    throw new Error('Traffic switch health probe failed (503)');
+  },
+  undo: async () => console.log('Never called when Step 3 fails'),
+});
+
+await workflow.run();`)}
+
+          ${realRunsWidget('fanoutRollback')}
+        `
+      },
+      {
+        id: 'example-continue-on-error',
+        group: 'Examples',
+        title: "Don't Roll Back on Fail Example",
+        simId: 'continueOnError',
+        summary: 'continueOnError: true runs every remaining step forward without triggering rollback.',
+        render: () => `
+          <h1>Don't Roll Back on Fail Example</h1>
+          <p>
+            Passing <code>{ continueOnError: true }</code> switches <code>CiWorkFlow</code> into teardown / audit mode:
+            when Step 2 fails, no <code>undo()</code> is triggered, Steps 3 and 4 continue executing forward, and
+            <code>run()</code> throws one composite error after all steps complete.
+          </p>
+
+          <h2>Interactive Simulator</h2>
+          ${simulatorWidget('continueOnError: true Simulation')}
+
+          <h2>TypeScript Code</h2>
+          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+
+const workflow = new CiWorkFlow({ continueOnError: true });
+
+workflow.register(
+  {
+    name: 'Drain Traffic from Edge',
+    shouldDo: () => true,
+    do: async () => console.log('Traffic drained'),
+    undo: () => {},
+  },
+  false
+);
+
+workflow.register({
+  name: 'Delete Preview Container',
+  shouldDo: () => true,
+  do: async () => {
+    throw new Error('Preview container already terminated (404)');
+  },
+  undo: async () => console.log('Never called in continueOnError mode'),
+});
+
+workflow.register({
+  name: 'Delete Preview DNS Record',
+  shouldDo: () => true,
+  do: async () => console.log('DNS record deleted'),
+  undo: async () => console.log('Never called in continueOnError mode'),
+});
+
+workflow.register(
+  {
+    name: 'Purge Edge Cache',
+    shouldDo: () => true,
+    do: async () => console.log('Edge cache purged'),
+    undo: () => {},
+  },
+  false
+);
+
+await workflow.run();`)}
+
+          ${realRunsWidget('continueOnError')}
+        `
+      },
+      {
+        id: 'example-rollback-fail',
+        group: 'Examples',
+        title: 'Rollback Fail Example',
+        simId: 'rollbackFail',
+        summary: 'Best-effort compensation continues rolling back earlier steps even when an undo() fails.',
+        render: () => `
+          <h1>Rollback Fail Example</h1>
+          <p>
+            When Step 3 fails during execution, <code>CiWorkFlow</code> rolls back Step 2 and Step 1.
+            Even if Step 2's <code>undo()</code> throws an error (<code>Undo: FAILED</code>), best-effort compensation
+            does not abort—it logs the rollback failure and continues running Step 1's <code>undo()</code>.
+          </p>
+
+          <h2>Interactive Simulator</h2>
+          ${simulatorWidget('Best-Effort Undo Failure Simulation')}
+
+          <h2>TypeScript Code</h2>
+          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+
+const workflow = new CiWorkFlow();
+
+workflow.register({
+  name: 'Allocate Static IP',
+  shouldDo: () => true,
+  do: async () => console.log('IP allocated'),
+  undo: async () => console.log('IP released'),
+});
+
+workflow.register({
+  name: 'Create Cloud Database',
+  shouldDo: () => true,
+  do: async () => console.log('Database created'),
+  undo: async () => {
+    throw new Error('Drop database refused (active lease)');
+  },
+});
+
+workflow.register({
+  name: 'Deploy Edge Worker',
+  shouldDo: () => true,
+  do: async () => {
+    throw new Error('Worker bundle exceeded size limit');
+  },
+  undo: async () => console.log('Not called for failed plain top-level step'),
+});
+
+await workflow.run();`)}
+
+          ${realRunsWidget('rollbackFail')}
+        `
+      },
+      {
+        id: 'commands',
+        group: 'Implement Guide',
+        title: 'Commands & Lifecycle',
+        summary: 'How ICommand works: shouldDo, do, undo, and step statuses.',
+        render: () => `
+          <h1>Commands &amp; Lifecycle</h1>
+          <p>Every unit of work implements the <code>ICommand&lt;TParams, TState&gt;</code> interface.</p>
+
+          <h2>The ICommand Contract</h2>
+          <table class="wiki-table">
+            <thead>
+              <tr><th>Member</th><th>Required</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>name</code></td><td>Yes</td><td>Human-readable label rendered in the status table and failure callouts.</td></tr>
+              <tr><td><code>shouldDo()</code></td><td>Yes</td><td>Evaluated before <code>do()</code>. Return <code>false</code> to mark the step <code>SKIPPED</code> and its undo as <code>N/A</code>.</td></tr>
+              <tr><td><code>do()</code></td><td>Yes</td><td>Performs the forward action. Can store rollback metadata on <code>this.state</code>.</td></tr>
+              <tr><td><code>undo()</code></td><td>Yes</td><td>Reverts side effects created by <code>do()</code>. Can be a no-op when <code>hasUndo</code> is <code>false</code>.</td></tr>
+              <tr><td><code>parameters</code> / <code>state</code></td><td>No</td><td>Typed inputs and runtime state shared between <code>do()</code> and <code>undo()</code>.</td></tr>
+            </tbody>
+          </table>
+
+          <h2>Status Transitions</h2>
+          <h3>Do Status (<code>StepStatus</code>)</h3>
+          <ul>
+            <li><code>PENDING</code> — Registered, waiting for execution.</li>
+            <li><code>RUNNING</code> — Currently evaluating <code>shouldDo()</code> or running <code>do()</code>.</li>
+            <li><code>SUCCESS</code> — Completed without throwing.</li>
+            <li><code>SKIPPED</code> — <code>shouldDo()</code> returned <code>false</code> (excluded from rollback).</li>
+            <li><code>FAILED</code> — Threw an error during execution.</li>
+          </ul>
+
+          <h3>Undo Status (<code>UndoStatus</code>)</h3>
+          <ul>
+            <li><code>-</code> — Reversible step; rollback not triggered.</li>
+            <li><code>N/A</code> — Non-reversible (<code>hasUndo: false</code>) or skipped step.</li>
+            <li><code>SHIELDED</code> — Protected from automatic rollback.</li>
+            <li><code>RUNNING</code> — Compensating <code>undo()</code> is currently executing.</li>
+            <li><code>REVERTED</code> — Rollback succeeded.</li>
+            <li><code>FAILED</code> — Rollback itself threw an error.</li>
+          </ul>
+        `
+      },
+      {
+        id: 'groups',
+        group: 'Implement Guide',
+        title: 'Groups & Parallel Forks',
+        summary: 'Compose sequential chains, bounded parallel batches, and module labels.',
+        render: () => `
+          <h1>Groups &amp; Parallel Forks</h1>
+          <p>
+            <code>GroupCommand</code> and <code>ParallelGroupCommand</code> let you organize steps into sequential sub-chains
+            or concurrent execution waves. Groups themselves implement <code>ICommand</code>, so they can be nested arbitrarily.
+          </p>
+
+          <h2>Parallel Groups with Concurrency Limits</h2>
+          <p>Use <code>workflow.registerParallel(name, entries, maxConcurrency)</code> to bound active workers:</p>
+          ${codeBlock('ts', `workflow.registerParallel(
+  'Build Service Images',
+  services.map((svc) => ({
+    command: new BuildImageCommand(svc),
+    label: svc,
+  })),
+  3 // run at most 3 builds concurrently
+);`)}
+
+          <h2>Nested Branch Chains (Fork &rarr; Sequential Chains)</h2>
+          <p>
+            A common deployment pattern is fanning out across multiple microservices in parallel, while each microservice runs
+            its own strict sequential chain (e.g. Provision DB &rarr; Run Migrations).
+          </p>
+          ${codeBlock('ts', `import { CiWorkFlow, GroupCommand } from 'saga-ci';
+
+const workflow = new CiWorkFlow();
+
+const authChain = new GroupCommand('auth-chain', [
+  { command: provisionAuthDb, label: 'auth', subStep: '2.1' },
+  { command: migrateAuthDb, label: 'auth', subStep: '2.2' },
+]);
+
+const billingChain = new GroupCommand('billing-chain', [
+  { command: provisionBillingDb, label: 'billing', subStep: '2.1' },
+  { command: migrateBillingDb, label: 'billing', subStep: '2.2' },
+]);
+
+workflow.registerParallel('Microservices Fork', [authChain, billingChain]);`)}
+
+          <div class="callout tip">
+            <span class="callout-title">Label &amp; subStep Inheritance</span>
+            Setting <code>label</code> or <code>subStep</code> on an outer <code>GroupEntryOptions</code> object automatically
+            inherits down to unlabelled nested leaves, while closer explicit overrides always win.
+          </div>
+        `
+      },
+      {
+        id: 'rollback',
+        group: 'Implement Guide',
+        title: 'Rollback & Error Handling',
+        summary: 'Reverse-order Saga compensation, partial effects, best-effort undo, and continueOnError.',
+        render: () => `
+          <h1>Rollback &amp; Error Handling</h1>
+
+          <h2>Default Fail-Closed Mode (<code>continueOnError: false</code>)</h2>
+          <ol>
+            <li>If step <em>N</em> fails, forward execution stops immediately.</li>
+            <li><code>CiWorkFlow</code> walks backwards from step <em>N</em> down to step <code>1</code>.</li>
+            <li>Top-level steps are reverted if they reached <code>SUCCESS</code> and are not <code>N/A</code>, <code>SHIELDED</code>, or <code>SKIPPED</code>.</li>
+            <li>Inside a <code>GroupCommand</code>, <strong>both <code>SUCCESS</code> and <code>FAILED</code> items</strong> are undone in reverse order so partial side effects of a failed item are also cleaned up.</li>
+            <li>In a parallel fork, all running sibling branches settle before compensation begins.</li>
+          </ol>
+
+          <h2>Best-Effort Compensation</h2>
+          <p>
+            If an <code>undo()</code> throws, <code>CiWorkFlow</code> records that item as <code>Undo = FAILED</code>, logs the error,
+            and <strong>continues running the remaining <code>undo()</code> calls</strong> so one broken cleanup step never strands earlier resources.
+          </p>
+
+          <h2>Teardown / Audit Mode (<code>continueOnError: true</code>)</h2>
+          <p>
+            Pass <code>{ continueOnError: true }</code> when every step must attempt forward execution (such as resource teardown or diagnostic sweeps):
+          </p>
+          ${codeBlock('ts', `const teardown = new CiWorkFlow({ continueOnError: true });
+// Failures are collected without triggering rollback;
+// run() throws one composite error after all steps finish.`)}
+        `
+      },
+      {
+        id: 'step-summary',
+        group: 'Implement Guide',
+        title: 'GitHub Step Summary',
+        summary: 'How Markdown tables and [!CAUTION] failure details are formatted.',
+        render: () => `
+          <h1>GitHub Step Summary</h1>
+          <p>
+            Every status change calls <code>print()</code>, which writes an aligned GitHub Flavored Markdown table to stdout
+            and synchronizes it to <code>process.env.GITHUB_STEP_SUMMARY</code> when running in GitHub Actions.
+          </p>
+
+          <h2>Example Rendered Table</h2>
+          ${codeBlock('markdown', `### Deployment Workflow Status Table
+
+| Step | Name                                    | Do      | Undo     |
+| :--- | :-------------------------------------- | :------ | :------- |
+| 1    | Enable Maintenance Shield               | SUCCESS | REVERTED |
+| 2.1  | [auth] Provision Database               | SUCCESS | REVERTED |
+| 2.2  | [auth] Run Migrations                   | SUCCESS | REVERTED |
+| 2.1  | [billing] Provision Database            | SUCCESS | REVERTED |
+| 2.2  | [billing] Run Migrations                | FAILED  | REVERTED |
+
+### ❌ Deployment Failure Details
+
+> [!CAUTION]
+> **Step 2.2 ([billing] Run Migrations) - Execution Failed**
+>
+> \`\`\`text
+> Error: Migration 004_ledger_idx timed out on lock
+> \`\`\``)}
+
+          <div class="callout">
+            <span class="callout-title">Custom Reporting</span>
+            You can also call <code>workflow.renderMarkdownTable()</code> or <code>workflow.renderErrorsMarkdown()</code> directly
+            to post summaries to Slack, PR comments, or custom logs.
+          </div>
+        `
+      },
+      {
+        id: 'api',
+        group: 'Reference & Tools',
+        title: 'API Reference',
+        summary: 'Classes, methods, interfaces, and types exported by saga-ci.',
+        render: () => `
+          <h1>API Reference</h1>
+
+          <h2><code>CiWorkFlow</code></h2>
+          <table class="wiki-table">
+            <thead><tr><th>Signature</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td>${inlineTs('new CiWorkFlow(options?: CiWorkFlowOptions)')}</td><td>Creates a workflow runner. <code>options.continueOnError</code> defaults to <code>false</code>.</td></tr>
+              <tr><td>${inlineTs('register(command: ICommand, hasUndo = true)')}</td><td>Appends a top-level step. Returns <code>this</code> for chaining.</td></tr>
+              <tr><td>${inlineTs('registerGroup(name, commands, parallel?, maxConcurrency?, continueOnError?)')}</td><td>Appends a <code>GroupCommand</code> and subscribes to child progress updates.</td></tr>
+              <tr><td>${inlineTs('registerParallel(name, commands, maxConcurrency?, continueOnError?)')}</td><td>Shorthand for <code>registerGroup(..., true, ...)</code>.</td></tr>
+              <tr><td>${inlineTs('run(): Promise<void>')}</td><td>Executes the workflow forward and triggers rollback on failure unless <code>continueOnError</code> is enabled.</td></tr>
+              <tr><td>${inlineTs('getSteps(): ReadonlyArray<StepRecord>')}</td><td>Returns registered top-level step records and their current statuses.</td></tr>
+              <tr><td>${inlineTs('renderMarkdownTable(): string')}</td><td>Returns the space-padded Markdown table plus any error callouts.</td></tr>
+              <tr><td>${inlineTs('renderErrorsMarkdown(): string')}</td><td>Returns <code>&gt; [!CAUTION]</code> blocks for failed leaves.</td></tr>
+              <tr><td>${inlineTs('writeStepSummary(): void')}</td><td>Writes <code>renderMarkdownTable()</code> to <code>GITHUB_STEP_SUMMARY</code> if set.</td></tr>
+              <tr><td>${inlineTs('print(): void')}</td><td>Logs the Markdown table to stdout and calls <code>writeStepSummary()</code>.</td></tr>
+            </tbody>
+          </table>
+
+          <h2><code>GroupCommand</code> &amp; <code>ParallelGroupCommand</code></h2>
+          ${codeBlock('ts', `new GroupCommand(
+  name: string,
+  commands: GroupEntry[],
+  baseStepNumber?: number | string,
+  parallel?: boolean,
+  maxConcurrency?: number,
+  continueOnError?: boolean
+);
+
+new ParallelGroupCommand(
+  name: string,
+  commands: GroupEntry[],
+  baseStepNumber?: number | string,
+  maxConcurrency?: number,
+  continueOnError?: boolean
+);`)}
+
+          <h2><code>IWorkflowBuilder&lt;TContext&gt;</code></h2>
+          ${codeBlock('ts', `export interface IWorkflowBuilder<TContext = unknown> {
+  build(context: TContext): CiWorkFlow;
+}`)}
+        `
+      }
+    ];
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function tok(cls, text) {
+      return `<span class="${cls}">${escapeHtml(text)}</span>`;
+    }
+
+    function highlightTs(code) {
+      const keywords = new Set([
+        'import', 'from', 'export', 'const', 'let', 'var', 'function', 'return',
+        'async', 'await', 'new', 'if', 'else', 'throw', 'try', 'catch', 'finally',
+        'interface', 'type', 'class', 'extends', 'implements', 'public', 'private',
+        'readonly', 'true', 'false', 'null', 'undefined', 'void', 'unknown', 'boolean', 'string', 'number'
+      ]);
+      const re = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][A-Za-z0-9_$]*\b(?=\s*\??:)|\b[A-Za-z_$][A-Za-z0-9_$]*\b(?=\s*\()|\b[A-Z][A-Za-z0-9_$]*\b|\b[A-Za-z_$][A-Za-z0-9_$]*\b/g;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        const nextChar = code[idx + t.length];
+        if (t.startsWith('//') || t.startsWith('/*')) {
+          out += tok('tok-com', t);
+        } else if (t.startsWith("'") || t.startsWith('"') || t.startsWith('`')) {
+          out += tok('tok-str', t);
+        } else if (/^\d/.test(t)) {
+          out += tok('tok-num', t);
+        } else if (keywords.has(t)) {
+          out += tok('tok-kw', t);
+        } else if (code.slice(idx + t.length).match(/^\s*\??:/)) {
+          out += tok('tok-prop', t);
+        } else if (code.slice(idx + t.length).match(/^\s*\(/)) {
+          out += tok(/^[A-Z]/.test(t) ? 'tok-type' : 'tok-fn', t);
+        } else if (/^[A-Z]/.test(t)) {
+          out += tok('tok-type', t);
+        } else {
+          out += escapeHtml(t);
+        }
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function inlineTs(sig) {
+      return `<code class="code-ts">${highlightTs(sig)}</code>`;
+    }
+
+    function highlightBash(code) {
+      const cmds = new Set(['npm', 'git', 'node', 'npx', 'python3']);
+      const re = /#[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\s--?[A-Za-z0-9-]+|\b(?:npm|git|node|npx|python3)\b/g;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        if (t.startsWith('#')) out += tok('tok-com', t);
+        else if (t.startsWith("'") || t.startsWith('"')) out += tok('tok-str', t);
+        else if (cmds.has(t)) out += tok('tok-fn', t);
+        else if (t.trim().startsWith('-')) out += tok('tok-prop', t);
+        else out += escapeHtml(t);
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function highlightYaml(code) {
+      const re = /#[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|^[ \t-]*[A-Za-z0-9_.-]+(?=:)|\b(?:true|false)\b/gm;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        if (t.startsWith('#')) out += tok('tok-com', t);
+        else if (t.startsWith("'") || t.startsWith('"')) out += tok('tok-str', t);
+        else if (t === 'true' || t === 'false') out += tok('tok-num', t);
+        else out += tok('tok-prop', t);
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function highlightMarkdown(code) {
+      const re = /^#{1,6}[^\n]*|\[!CAUTION\]|```[^\n]*|\b(?:SUCCESS|REVERTED)\b|\b(?:FAILED|Error)\b|\b(?:PENDING|SKIPPED|RUNNING|N\/A)\b|\|/gm;
+      let out = '';
+      let last = 0;
+      for (const m of code.matchAll(re)) {
+        const idx = m.index;
+        if (idx > last) out += escapeHtml(code.slice(last, idx));
+        const t = m[0];
+        if (t.startsWith('#')) out += tok('tok-md', t);
+        else if (t === '[!CAUTION]' || t === 'FAILED' || t === 'Error') out += tok('tok-kw', t);
+        else if (t === 'SUCCESS' || t === 'REVERTED') out += tok('tok-md', t);
+        else if (t === '|') out += tok('tok-com', t);
+        else out += tok('tok-prop', t);
+        last = idx + t.length;
+      }
+      if (last < code.length) out += escapeHtml(code.slice(last));
+      return out;
+    }
+
+    function highlightCode(lang, code) {
+      if (lang === 'ts' || lang === 'js') return highlightTs(code);
+      if (lang === 'bash' || lang === 'sh') return highlightBash(code);
+      if (lang === 'yaml' || lang === 'yml') return highlightYaml(code);
+      if (lang === 'markdown' || lang === 'md') return highlightMarkdown(code);
+      return escapeHtml(code);
+    }
+
+    function codeBlock(lang, code) {
+      const id = 'cb-' + Math.random().toString(36).slice(2, 9);
+      return `
+        <div class="code-wrap">
+          <div class="code-header">
+            <span>${lang}</span>
+            <button class="copy-btn" data-copy="${id}">Copy</button>
+          </div>
+          <pre class="code" id="${id}">${highlightCode(lang, code)}</pre>
+        </div>
+      `;
+    }
+
+    function simulatorWidget(title) {
+      return `
+        <div class="sim-box">
+          <div class="sim-toolbar">
+            <span style="font-size:13px;font-weight:700;color:var(--text);">${escapeHtml(title)}</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span id="simStatusLabel" style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--accent);">IDLE</span>
+              <button class="preset-btn" id="resetBtn">Reset</button>
+              <button class="btn-primary" id="runBtn">Run Simulation</button>
+            </div>
+          </div>
+
+          <div style="padding:14px 16px;">
+            <table class="wiki-table" style="margin:0;">
+              <thead>
+                <tr><th>Step</th><th>Name</th><th>Do</th><th>Undo</th></tr>
+              </thead>
+              <tbody id="tableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="sim-split">
+            <div class="sim-pane">
+              <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:8px;text-transform:uppercase;">Execution &amp; Rollback Log</div>
+              <div class="log-box" id="logBox"></div>
+            </div>
+            <div class="sim-pane">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">GITHUB_STEP_SUMMARY</span>
+                <button class="copy-btn" id="copyMdBtn">Copy</button>
+              </div>
+              <pre class="code no-head" id="mdPreview" style="max-height:320px;font-size:12px;"></pre>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const DEMO_RUNS = {
+      happy: {
+        title: 'Demo 1: Happy Path',
+        before: {
+          img: 'assets/demo-1-happy-before.png',
+          alt: '[Demo 1: Happy] Before (Multi-Job) GitHub Actions capture',
+          meta: '20s · 4 jobs',
+          runLabel: '3',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47184205577',
+          caption: 'Before (Multi-Job): 4 sequential GitHub Actions jobs (20s total).'
+        },
+        after: {
+          img: 'assets/demo-1-happy-after.png',
+          alt: '[Demo 1: Happy] After (saga-ci) GitHub Actions capture',
+          meta: '16s · 1 job',
+          runLabel: '2',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47177472557',
+          caption: 'After (saga-ci): Single GitHub Actions job with live Step Summary table (16s total).'
+        }
+      },
+      rollback: {
+        title: 'Demo 2: Rollback',
+        before: {
+          img: 'assets/demo-2-rollback-before.png',
+          alt: '[Demo 2: Rollback] Before (Multi-Job) GitHub Actions capture',
+          meta: '47s · 6 jobs',
+          runLabel: '3',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47184185918',
+          caption: 'Before (Multi-Job): 6 jobs chaining forward and undo_* cleanup jobs (47s total).'
+        },
+        after: {
+          img: 'assets/demo-2-rollback-after.png',
+          alt: '[Demo 2: Rollback] After (saga-ci) GitHub Actions capture',
+          meta: '14s · 1 job',
+          runLabel: '2',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47177503002',
+          caption: 'After (saga-ci): Single job rolling back Steps 3 & 2 with [!CAUTION] failure details (14s total).'
+        }
+      },
+      fanout: {
+        title: 'Demo 3: Fan-out',
+        before: {
+          img: 'assets/demo-3-fan-out-before.png',
+          alt: '[Demo 3: Fan-out] Before (Multi-Job) GitHub Actions capture',
+          meta: '27s · 6 jobs',
+          runLabel: '3',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47184170199',
+          caption: 'Before (Multi-Job): 6 separate runner jobs for 1 -> (2.1->2.2, 2.1->2.2) -> 3 (27s total).'
+        },
+        after: {
+          img: 'assets/demo-3-fan-out-after.png',
+          alt: '[Demo 3: Fan-out] After (saga-ci) GitHub Actions capture',
+          meta: '18s · 1 job',
+          runLabel: '2',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47177533461',
+          caption: 'After (saga-ci): Single job running auth and billing chains concurrently (18s total).'
+        }
+      },
+      fanoutRollback: {
+        title: 'Demo 4: Fan-out Rollback',
+        before: {
+          img: 'assets/demo-4-fan-out-rollback-before.png',
+          alt: '[Demo 4: Fan-out Rollback] Before (Multi-Job) GitHub Actions capture',
+          meta: '50s · 11 jobs',
+          runLabel: '5',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47184458849',
+          caption: 'Before (Multi-Job): 11 jobs across forward fan-out and multi-layer undo_* rollback (50s total).'
+        },
+        after: {
+          img: 'assets/demo-4-fan-out-rollback-after.png',
+          alt: '[Demo 4: Fan-out Rollback] After (saga-ci) GitHub Actions capture',
+          meta: '20s · 1 job',
+          runLabel: '3',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47189117791',
+          caption: 'After (saga-ci): Single-job parallel rollback and Step Summary table (20s total).'
+        }
+      },
+      continueOnError: {
+        title: 'Demo 5: Continue on Error',
+        before: {
+          img: 'assets/demo-5-continue-on-error-before.png',
+          alt: '[Demo 5: Continue on Error] Before (Multi-Job) GitHub Actions capture',
+          meta: '30s · 4 jobs',
+          runLabel: '3',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47184151296',
+          caption: 'Before (Multi-Job): 4 jobs using if: !cancelled() to continue after Step 2 fails (30s total).'
+        },
+        after: {
+          img: 'assets/demo-5-continue-on-error-after.png',
+          alt: '[Demo 5: Continue on Error] After (saga-ci) GitHub Actions capture',
+          meta: '18s · 1 job',
+          runLabel: '2',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47177592290',
+          caption: 'After (saga-ci): Single job with continueOnError: true running all steps without rollback (18s total).'
+        }
+      },
+      rollbackFail: {
+        title: 'Demo 6: Rollback Fail',
+        before: {
+          img: 'assets/demo-6-rollback-fail-before.png',
+          alt: '[Demo 6: Rollback Fail] Before (Multi-Job) GitHub Actions capture',
+          meta: '37s · 5 jobs',
+          runLabel: '3',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47184135857',
+          caption: 'Before (Multi-Job): 5 jobs where Undo Step 2 fails and Undo Step 1 still runs (37s total).'
+        },
+        after: {
+          img: 'assets/demo-6-rollback-fail-after.png',
+          alt: '[Demo 6: Rollback Fail] After (saga-ci) GitHub Actions capture',
+          meta: '15s · 1 job',
+          runLabel: '2',
+          url: 'https://github.com/ThisIsPennyLeung/saga-ci/actions/runs/47177620197',
+          caption: 'After (saga-ci): Best-effort rollback records Undo = FAILED on Step 2 and reverts Step 1 (15s total).'
+        }
+      }
+    };
+
+    function realRunsWidget(simId) {
+      const cfg = DEMO_RUNS[simId];
+      if (!cfg) return '';
+      const active = cfg.after;
+      return `
+        <h2>GitHub Example</h2>
+        <div class="runs-card" data-runs-card="${simId}" data-active-variant="after">
+          <div class="runs-toolbar">
+            <div class="runs-tabs" role="tablist" aria-label="${cfg.title} captures">
+              <button class="runs-tab" type="button" role="tab" aria-selected="false" data-runs-tab="${simId}" data-variant="before">
+                Before (Multi-Job) <span class="runs-pill">${cfg.before.meta}</span>
+              </button>
+              <button class="runs-tab active" type="button" role="tab" aria-selected="true" data-runs-tab="${simId}" data-variant="after">
+                After (saga-ci) <span class="runs-pill">${cfg.after.meta}</span>
+              </button>
+            </div>
+            <div class="runs-links">
+              <a href="${cfg.before.url}" target="_blank" rel="noopener">Before Run #${cfg.before.runLabel} &rarr;</a>
+              <span style="color:var(--border);">|</span>
+              <a href="${cfg.after.url}" target="_blank" rel="noopener">After Run #${cfg.after.runLabel} &rarr;</a>
+            </div>
+          </div>
+          <div class="runs-stage">
+            <div class="runs-caption">
+              <span data-runs-caption="${simId}">${active.caption}</span>
+              <span>Click screenshot to zoom</span>
+            </div>
+            <button class="runs-preview-btn" type="button" data-lightbox-open="${simId}" aria-label="Zoom ${cfg.title} screenshot">
+              <img class="runs-preview-img" data-runs-img="${simId}" src="${active.img}" alt="${active.alt}" loading="lazy" />
+            </button>
+            <div class="runs-note" data-runs-note="${simId}"${active.note ? '' : ' style="display:none;"'}>${active.note || ''}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function currentPageId() {
+      const hash = location.hash.replace(/^#/, '');
+      return PAGES.some((p) => p.id === hash) ? hash : 'overview';
+    }
+
+    function renderSidebar(activeId) {
+      const groups = [...new Set(PAGES.map((p) => p.group))];
+      const html = groups
+        .map((g) => {
+          const links = PAGES.filter((p) => p.group === g)
+            .map((p) => `<a class="nav-link ${p.id === activeId ? 'active' : ''}" href="#${p.id}">${p.title}</a>`)
+            .join('');
+          return `<div class="nav-group"><div class="nav-group-title">${g}</div>${links}</div>`;
+        })
+        .join('');
+      document.getElementById('sidebar').innerHTML = html;
+    }
+
+    function renderToc() {
+      const headings = Array.from(document.querySelectorAll('#article h2, #article h3'));
+      if (headings.length === 0) {
+        document.getElementById('toc').innerHTML = '';
+        return;
+      }
+      headings.forEach((h, i) => {
+        if (!h.id) h.id = 'sec-' + i;
+      });
+      const items = headings
+        .map((h) => `<a class="${h.tagName === 'H3' ? 'sub' : ''}" data-scroll="${h.id}">${h.textContent}</a>`)
+        .join('');
+      document.getElementById('toc').innerHTML = `<div class="toc-title">On this page</div>${items}`;
+    }
+
+    function renderPager(idx) {
+      const prev = PAGES[idx - 1];
+      const next = PAGES[idx + 1];
+      document.getElementById('pager').innerHTML = `
+        <div>
+          ${prev ? `<div class="pager-card" onclick="location.hash='#${prev.id}'"><div class="pager-label">&larr; Previous</div><div class="pager-title">${prev.title}</div></div>` : ''}
+        </div>
+        <div>
+          ${next ? `<div class="pager-card next" onclick="location.hash='#${next.id}'"><div class="pager-label">Next &rarr;</div><div class="pager-title">${next.title}</div></div>` : ''}
+        </div>
+      `;
+    }
+
+    function decorateInlineCode() {
+      const statusMap = {
+        SUCCESS: 'code-st-success',
+        FAILED: 'code-st-failed',
+        'Undo: FAILED': 'code-st-failed',
+        'Undo = FAILED': 'code-st-failed',
+        SKIPPED: 'code-st-skipped',
+        RUNNING: 'code-st-running',
+        PENDING: 'code-st-pending',
+        REVERTED: 'code-st-reverted',
+        SHIELDED: 'code-st-shielded',
+        'N/A': 'code-st-na',
+        '-': 'code-st-na',
+        'Undo: -': 'code-st-na',
+        'Undo = -': 'code-st-na'
+      };
+      const kwSet = new Set([
+        'true', 'false', 'this',
+        'continueOnError: true', 'continueOnError: false',
+        '{ continueOnError: true }', 'hasUndo: false',
+        'if: failure()', 'if:', 'needs:', 'strategy.matrix'
+      ]);
+      const propSet = new Set([
+        'name', 'parameters', 'state', 'this.state', 'hasUndo',
+        'label', 'subStep', 'maxConcurrency', 'continueOnError',
+        'options.continueOnError', '$GITHUB_STEP_SUMMARY',
+        'process.env.GITHUB_STEP_SUMMARY', 'GITHUB_STEP_SUMMARY',
+        'actions/checkout', '[!CAUTION]', '> [!CAUTION]'
+      ]);
+      const typeSet = new Set([
+        'CiWorkFlow', 'GroupCommand', 'ParallelGroupCommand',
+        'ICommand', 'GroupEntryOptions', 'StepStatus', 'UndoStatus'
+      ]);
+
+      document.querySelectorAll('#article code').forEach((el) => {
+        if (el.closest('pre, h1, h2, h3') || el.classList.contains('code-ts')) return;
+        const text = el.textContent.trim();
+        if (statusMap[text]) {
+          el.classList.add(statusMap[text]);
+        } else if (text === 'saga-ci') {
+          el.classList.add('code-accent');
+        } else if (kwSet.has(text)) {
+          el.classList.add('code-kw');
+        } else if (propSet.has(text)) {
+          el.classList.add('code-prop');
+        } else if (typeSet.has(text) || /^ICommand<.+>$/.test(text)) {
+          el.classList.add('code-type');
+        } else if (/^[A-Za-z_$][A-Za-z0-9_$.]*\([^)]*\)$/.test(text)) {
+          el.classList.add('code-fn');
+        }
+      });
+    }
+
+    function renderPage() {
+      simRunId++;
+      simRunning = false;
+
+      const id = currentPageId();
+      const idx = PAGES.findIndex((p) => p.id === id);
+      const page = PAGES[idx];
+
+      renderSidebar(id);
+      document.getElementById('breadcrumb').innerHTML = `<span>Wiki</span><span>/</span><span>${page.group}</span><span>/</span><strong>${page.title}</strong>`;
+      document.getElementById('article').innerHTML = page.render();
+      decorateInlineCode();
+      renderPager(idx);
+      renderToc();
+      document.getElementById('sidebar').classList.remove('open');
+      window.scrollTo({ top: 0 });
+
+      if (page.simId) {
+        initSimulator(page.simId);
+      }
+    }
+
+    /* Tree-Based Simulator Engine (mirrors CiWorkFlow + GroupCommand) */
+    const SIM_SCENARIOS = {
+      happy: {
+        continueOnError: false,
+        steps: [
+          { type: 'step', name: 'Preflight Environment Check', hasUndo: false, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Warm Dependency Cache', hasUndo: true, behavior: 'skip', durationMs: 220 },
+          { type: 'step', name: 'Build Service Bundle', hasUndo: true, behavior: 'ok', durationMs: 280 },
+          { type: 'step', name: 'Promote Release v1.4.0', hasUndo: true, behavior: 'ok', durationMs: 280 }
+        ]
+      },
+      rollback: {
+        continueOnError: false,
+        steps: [
+          { type: 'step', name: 'Preflight Check', hasUndo: false, behavior: 'ok', durationMs: 240 },
+          { type: 'step', name: 'Enable Maintenance Shield', hasUndo: true, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Provision Preview Environment', hasUndo: true, behavior: 'ok', durationMs: 280 },
+          { type: 'step', name: 'Run Smoke Tests', hasUndo: true, behavior: 'fail', error: 'Healthcheck returned HTTP 503', durationMs: 280 }
+        ]
+      },
+      fanout: {
+        continueOnError: false,
+        steps: [
+          { type: 'step', name: 'Enable Maintenance Shield', hasUndo: true, behavior: 'ok', durationMs: 260 },
+          {
+            type: 'group',
+            name: 'Microservice Rollout Fork',
+            parallel: true,
+            children: [
+              {
+                type: 'group',
+                name: 'auth-chain',
+                parallel: false,
+                label: 'auth',
+                children: [
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 320 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 280 }
+                ]
+              },
+              {
+                type: 'group',
+                name: 'billing-chain',
+                parallel: false,
+                label: 'billing',
+                children: [
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 360 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 340 }
+                ]
+              }
+            ]
+          },
+          { type: 'step', name: 'Switch Traffic & Finalize', hasUndo: true, behavior: 'ok', durationMs: 280 }
+        ]
+      },
+      fanoutRollback: {
+        continueOnError: false,
+        steps: [
+          { type: 'step', name: 'Enable Maintenance Shield', hasUndo: true, behavior: 'ok', durationMs: 260 },
+          {
+            type: 'group',
+            name: 'Microservice Rollout Fork',
+            parallel: true,
+            children: [
+              {
+                type: 'group',
+                name: 'auth-chain',
+                parallel: false,
+                label: 'auth',
+                children: [
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 260 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 440 }
+                ]
+              },
+              {
+                type: 'group',
+                name: 'billing-chain',
+                parallel: false,
+                label: 'billing',
+                children: [
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 240 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 260 }
+                ]
+              }
+            ]
+          },
+          {
+            type: 'step',
+            name: 'Switch Traffic & Finalize',
+            hasUndo: true,
+            behavior: 'fail',
+            error: 'Traffic switch health probe failed (503)',
+            durationMs: 280
+          }
+        ]
+      },
+      continueOnError: {
+        continueOnError: true,
+        steps: [
+          { type: 'step', name: 'Drain Traffic from Edge', hasUndo: false, behavior: 'ok', durationMs: 260 },
+          {
+            type: 'step',
+            name: 'Delete Preview Container',
+            hasUndo: true,
+            behavior: 'fail',
+            error: 'Preview container already terminated (404)',
+            durationMs: 280
+          },
+          { type: 'step', name: 'Delete Preview DNS Record', hasUndo: true, behavior: 'ok', durationMs: 280 },
+          { type: 'step', name: 'Purge Edge Cache', hasUndo: false, behavior: 'ok', durationMs: 260 }
+        ]
+      },
+      rollbackFail: {
+        continueOnError: false,
+        steps: [
+          { type: 'step', name: 'Allocate Static IP', hasUndo: true, behavior: 'ok', durationMs: 260 },
+          {
+            type: 'step',
+            name: 'Create Cloud Database',
+            hasUndo: true,
+            behavior: 'undoFail',
+            undoError: 'Drop database refused (active lease)',
+            durationMs: 280
+          },
+          {
+            type: 'step',
+            name: 'Deploy Edge Worker',
+            hasUndo: true,
+            behavior: 'fail',
+            error: 'Worker bundle exceeded size limit',
+            durationMs: 280
+          }
+        ]
+      }
+    };
+
+    let simTree = [];
+    let simLeaves = [];
+    let simLogs = [];
+    let simRunning = false;
+    let simRunId = 0;
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function cloneNode(node, scope) {
+      const positionalStep = scope.parentStep === undefined ? scope.topStep : `${scope.parentStep}.${scope.index + 1}`;
+      const label = node.label ?? scope.label;
+      const displayStep = node.subStep ?? scope.displayStep;
+
+      if (node.type === 'group') {
+        const children = node.children.map((child, idx) =>
+          cloneNode(child, { parentStep: positionalStep, index: idx, label, displayStep })
+        );
+        return {
+          type: 'group',
+          name: node.name,
+          parallel: Boolean(node.parallel),
+          continueOnError: Boolean(node.continueOnError),
+          hasUndo: node.hasUndo ?? true,
+          doStatus: 'PENDING',
+          undoStatus: (node.hasUndo ?? true) ? '-' : 'N/A',
+          children
+        };
+      }
+
+      const hasUndo = node.hasUndo ?? true;
+      return {
+        type: 'step',
+        step: displayStep ?? positionalStep,
+        name: label ? `[${label}] ${node.name}` : node.name,
+        hasUndo,
+        behavior: node.behavior || 'ok',
+        error: node.error || null,
+        undoError: node.undoError || null,
+        durationMs: node.durationMs || 280,
+        doStatus: 'PENDING',
+        undoStatus: hasUndo ? '-' : 'N/A',
+        caughtError: null
+      };
+    }
+
+    function collectLeaves(nodes, out = []) {
+      for (const n of nodes) {
+        if (n.type === 'group' && n.children.length > 0) {
+          collectLeaves(n.children, out);
+        } else if (n.type === 'step') {
+          out.push(n);
+        }
+      }
+      return out;
+    }
+
+    function hasCompensableWork(node) {
+      if (node.type === 'group') {
+        return node.children.some((c) => hasCompensableWork(c));
+      }
+      return node.doStatus === 'SUCCESS' || node.doStatus === 'FAILED';
+    }
+
+    function groupItemRequiresUndo(node) {
+      if (!node.hasUndo || node.undoStatus === 'N/A' || node.undoStatus === 'SHIELDED') {
+        return false;
+      }
+      if (node.type === 'group') {
+        return hasCompensableWork(node);
+      }
+      return node.doStatus === 'SUCCESS' || node.doStatus === 'FAILED';
+    }
+
+    function initSimulator(scenarioId) {
+      function badge(status) {
+        const cls = status === 'N/A' || status === '-' ? 'badge-NA' : `badge-${status}`;
+        return `<span class="badge ${cls}">${status}</span>`;
+      }
+
+      function renderSim() {
+        const tbody = document.getElementById('tableBody');
+        if (!tbody) return;
+        tbody.innerHTML = simLeaves
+          .map((r) => `<tr><td><code>${r.step}</code></td><td>${escapeHtml(r.name)}</td><td>${badge(r.doStatus)}</td><td>${badge(r.undoStatus)}</td></tr>`)
+          .join('');
+
+        const logBox = document.getElementById('logBox');
+        if (logBox) {
+          logBox.innerHTML = simLogs.map((l) => `<div style="color:${l.color}">${escapeHtml(l.text)}</div>`).join('');
+          logBox.scrollTop = logBox.scrollHeight;
+        }
+
+        const maxStep = Math.max(4, ...simLeaves.map((r) => r.step.length));
+        const maxName = Math.max(39, ...simLeaves.map((r) => r.name.length));
+        const maxDo = Math.max(7, ...simLeaves.map((r) => r.doStatus.length));
+        const maxUndo = Math.max(8, ...simLeaves.map((r) => r.undoStatus.length));
+        const pad = (s, n) => s.padEnd(n, ' ');
+
+        const lines = [
+          '### Deployment Workflow Status Table',
+          '',
+          `| ${pad('Step', maxStep)} | ${pad('Name', maxName)} | ${pad('Do', maxDo)} | ${pad('Undo', maxUndo)} |`,
+          `| :${'-'.repeat(maxStep - 1)} | :${'-'.repeat(maxName - 1)} | :${'-'.repeat(maxDo - 1)} | :${'-'.repeat(maxUndo - 1)} |`
+        ];
+        for (const r of simLeaves) {
+          lines.push(`| ${pad(r.step, maxStep)} | ${pad(r.name, maxName)} | ${pad(r.doStatus, maxDo)} | ${pad(r.undoStatus, maxUndo)} |`);
+        }
+        const errored = simLeaves.filter((r) => r.caughtError);
+        if (errored.length > 0) {
+          lines.push('', '### ❌ Deployment Failure Details', '');
+          for (const r of errored) {
+            const phase = r.undoStatus === 'FAILED' ? 'Rollback' : 'Execution';
+            lines.push('> [!CAUTION]', `> **Step ${r.step} (${r.name}) - ${phase} Failed**`, '>', '> ```text', `> Error: ${r.caughtError}`, '> ```', '');
+          }
+        }
+        const mdEl = document.getElementById('mdPreview');
+        if (mdEl) mdEl.textContent = lines.join('\n');
+      }
+
+      function resetSim() {
+        simRunId++;
+        simRunning = false;
+        const sc = SIM_SCENARIOS[scenarioId];
+        simTree = sc.steps.map((node, idx) => cloneNode(node, { topStep: String(idx + 1) }));
+        simLeaves = collectLeaves(simTree);
+        simLogs = [{ color: 'var(--text-muted)', text: `Ready (${scenarioId}, continueOnError=${sc.continueOnError}).` }];
+        const lbl = document.getElementById('simStatusLabel');
+        if (lbl) { lbl.textContent = 'IDLE'; lbl.style.color = 'var(--accent)'; }
+        const btn = document.getElementById('runBtn');
+        if (btn) btn.disabled = false;
+        renderSim();
+      }
+
+      async function executeStepLeaf(leaf, myId) {
+        if (myId !== simRunId) return;
+        leaf.doStatus = 'RUNNING';
+        renderSim();
+        await sleep(leaf.durationMs);
+        if (myId !== simRunId) return;
+
+        if (leaf.behavior === 'skip') {
+          leaf.doStatus = 'SKIPPED';
+          leaf.undoStatus = 'N/A';
+          simLogs.push({ color: 'var(--purple)', text: `[SKIP] Step ${leaf.step} (${leaf.name}) -> shouldDo() returned false` });
+          renderSim();
+          return;
+        }
+        if (leaf.behavior === 'fail') {
+          leaf.doStatus = 'FAILED';
+          leaf.caughtError = leaf.error;
+          simLogs.push({ color: 'var(--red)', text: `[FAIL] Step ${leaf.step} (${leaf.name}) -> ${leaf.error}` });
+          renderSim();
+          throw new Error(leaf.error);
+        }
+        leaf.doStatus = 'SUCCESS';
+        simLogs.push({ color: 'var(--green)', text: `[DO]   Step ${leaf.step} (${leaf.name}) -> SUCCESS` });
+        renderSim();
+      }
+
+      async function executeGroupDo(group, myId, inheritedContinue) {
+        if (myId !== simRunId) return;
+        group.doStatus = 'RUNNING';
+        const effectiveContinue = group.continueOnError || inheritedContinue;
+
+        if (group.parallel) {
+          simLogs.push({ color: 'var(--accent)', text: `[FORK] Starting ${group.children.length} parallel branches in "${group.name}"...` });
+          renderSim();
+          const settled = await Promise.allSettled(
+            group.children.map((child) =>
+              child.type === 'group'
+                ? executeGroupDo(child, myId, effectiveContinue)
+                : executeStepLeaf(child, myId)
+            )
+          );
+          if (myId !== simRunId) return;
+          const rejected = settled.filter((r) => r.status === 'rejected');
+          if (rejected.length > 0) {
+            group.doStatus = 'FAILED';
+            throw rejected[0].reason;
+          }
+          group.doStatus = 'SUCCESS';
+          return;
+        }
+
+        const failures = [];
+        for (const child of group.children) {
+          if (myId !== simRunId) return;
+          try {
+            if (child.type === 'group') {
+              await executeGroupDo(child, myId, effectiveContinue);
+            } else {
+              await executeStepLeaf(child, myId);
+            }
+          } catch (err) {
+            if (effectiveContinue) {
+              failures.push(err);
+              continue;
+            }
+            group.doStatus = 'FAILED';
+            throw err;
+          }
+        }
+        if (failures.length > 0) {
+          group.doStatus = 'FAILED';
+          throw failures[0];
+        }
+        group.doStatus = 'SUCCESS';
+      }
+
+      async function executeNodeUndo(node, myId) {
+        if (myId !== simRunId) return false;
+        if (node.type === 'group') {
+          let hadUndoFailure = false;
+          simLogs.push({ color: 'var(--accent)', text: `[UNDO] Reverse-order rollback for group "${node.name}"...` });
+          renderSim();
+          for (let i = node.children.length - 1; i >= 0; i--) {
+            if (myId !== simRunId) return false;
+            const child = node.children[i];
+            if (!groupItemRequiresUndo(child)) continue;
+            child.undoStatus = 'RUNNING';
+            renderSim();
+            const failed = await executeNodeUndo(child, myId);
+            if (myId !== simRunId) return false;
+            if (failed) {
+              hadUndoFailure = true;
+            } else if (child.undoStatus === 'RUNNING') {
+              child.undoStatus = 'REVERTED';
+            }
+            renderSim();
+          }
+          node.undoStatus = hadUndoFailure ? 'FAILED' : 'REVERTED';
+          return hadUndoFailure;
+        }
+
+        node.undoStatus = 'RUNNING';
+        renderSim();
+        await sleep(node.durationMs);
+        if (myId !== simRunId) return false;
+        if (node.behavior === 'undoFail') {
+          node.undoStatus = 'FAILED';
+          node.caughtError = node.undoError;
+          simLogs.push({ color: 'var(--red)', text: `[UNDO FAIL] Step ${node.step} (${node.name}) -> ${node.undoError}` });
+          renderSim();
+          return true;
+        }
+        node.undoStatus = 'REVERTED';
+        simLogs.push({ color: 'var(--accent)', text: `[UNDO] Step ${node.step} (${node.name}) -> REVERTED` });
+        renderSim();
+        return false;
+      }
+
+      async function runSim() {
+        if (simRunning) return;
+        resetSim();
+        const myId = ++simRunId;
+        simRunning = true;
+        document.getElementById('runBtn').disabled = true;
+        const lbl = document.getElementById('simStatusLabel');
+        lbl.textContent = 'RUNNING';
+        lbl.style.color = 'var(--amber)';
+        simLogs = [];
+
+        const sc = SIM_SCENARIOS[scenarioId];
+        let failedTopIdx = -1;
+        let executionFailed = false;
+        let anyUndoFailed = false;
+
+        for (let i = 0; i < simTree.length; i++) {
+          if (myId !== simRunId) return;
+          const topNode = simTree[i];
+          try {
+            if (topNode.type === 'group') {
+              await executeGroupDo(topNode, myId, sc.continueOnError);
+            } else {
+              await executeStepLeaf(topNode, myId);
+            }
+          } catch {
+            executionFailed = true;
+            if (!sc.continueOnError) {
+              failedTopIdx = i;
+              break;
+            }
+          }
+        }
+
+        if (myId !== simRunId) return;
+
+        if (failedTopIdx !== -1 && !sc.continueOnError) {
+          lbl.textContent = 'ROLLING BACK';
+          lbl.style.color = 'var(--red)';
+          simLogs.push({ color: 'var(--accent)', text: '[SAGA] Initiating reverse-order compensating rollback...' });
+          renderSim();
+
+          for (let i = failedTopIdx; i >= 0; i--) {
+            if (myId !== simRunId) return;
+            const topNode = simTree[i];
+            const needsUndo = topNode.type === 'group'
+              ? hasCompensableWork(topNode)
+              : topNode.doStatus === 'SUCCESS';
+
+            if (topNode.undoStatus !== 'N/A' && topNode.undoStatus !== 'SHIELDED' && topNode.doStatus !== 'SKIPPED' && needsUndo) {
+              topNode.undoStatus = 'RUNNING';
+              renderSim();
+              const failed = await executeNodeUndo(topNode, myId);
+              if (myId !== simRunId) return;
+              if (failed) {
+                anyUndoFailed = true;
+              } else if (topNode.undoStatus === 'RUNNING') {
+                topNode.undoStatus = 'REVERTED';
+              }
+              renderSim();
+            } else if (topNode.undoStatus === 'N/A') {
+              simLogs.push({ color: 'var(--text-muted)', text: `[UNDO] Step ${topNode.step} (${topNode.name}) rollback: N/A` });
+            }
+          }
+
+          lbl.textContent = anyUndoFailed ? 'ROLLED BACK (UNDO ERRORS)' : 'ROLLED BACK';
+          lbl.style.color = 'var(--red)';
+        } else if (executionFailed) {
+          lbl.textContent = 'FAILED (NO ROLLBACK)';
+          lbl.style.color = 'var(--red)';
+        } else {
+          lbl.textContent = 'SUCCESS';
+          lbl.style.color = 'var(--green)';
+        }
+
+        simRunning = false;
+        const btn = document.getElementById('runBtn');
+        if (btn) btn.disabled = false;
+        renderSim();
+      }
+
+      document.getElementById('runBtn').addEventListener('click', runSim);
+      document.getElementById('resetBtn').addEventListener('click', resetSim);
+      document.getElementById('copyMdBtn').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(document.getElementById('mdPreview').textContent);
+          document.getElementById('copyMdBtn').textContent = 'Copied!';
+          setTimeout(() => (document.getElementById('copyMdBtn').textContent = 'Copy'), 1200);
+        } catch {}
+      });
+
+      resetSim();
+    }
+
+    /* Search, Copy, Theme & Navigation */
+    document.addEventListener('click', async (e) => {
+      const copyBtn = e.target.closest('[data-copy]');
+      if (copyBtn) {
+        const el = document.getElementById(copyBtn.dataset.copy);
+        if (el) {
+          try {
+            await navigator.clipboard.writeText(el.textContent);
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => (copyBtn.textContent = 'Copy'), 1200);
+          } catch {}
+        }
+      }
+      const tocLink = e.target.closest('[data-scroll]');
+      if (tocLink) {
+        const target = document.getElementById(tocLink.dataset.scroll);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      const runsTab = e.target.closest('[data-runs-tab]');
+      if (runsTab) {
+        const simId = runsTab.dataset.runsTab;
+        const variant = runsTab.dataset.variant;
+        const cfg = DEMO_RUNS[simId];
+        const card = document.querySelector(`[data-runs-card="${simId}"]`);
+        if (cfg && card && (variant === 'before' || variant === 'after')) {
+          const item = cfg[variant];
+          card.dataset.activeVariant = variant;
+          card.querySelectorAll('[data-runs-tab]').forEach((btn) => {
+            const isActive = btn.dataset.variant === variant;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+          });
+          const imgEl = card.querySelector(`[data-runs-img="${simId}"]`);
+          const capEl = card.querySelector(`[data-runs-caption="${simId}"]`);
+          const noteEl = card.querySelector(`[data-runs-note="${simId}"]`);
+          if (imgEl) {
+            imgEl.src = item.img;
+            imgEl.alt = item.alt;
+          }
+          if (capEl) capEl.textContent = item.caption;
+          if (noteEl) {
+            noteEl.textContent = item.note || '';
+            noteEl.style.display = item.note ? '' : 'none';
+          }
+        }
+      }
+      const zoomBtn = e.target.closest('[data-lightbox-open]');
+      if (zoomBtn) {
+        const simId = zoomBtn.dataset.lightboxOpen;
+        const card = zoomBtn.closest('[data-runs-card]');
+        const variant = card?.dataset.activeVariant === 'before' ? 'before' : 'after';
+        const cfg = DEMO_RUNS[simId];
+        if (cfg) {
+          const item = cfg[variant];
+          const label = variant === 'before' ? 'Before (Multi-Job)' : 'After (saga-ci)';
+          openLightbox(item.img, `${cfg.title} — ${label}`, item.meta, item.url);
+        }
+      }
+      if (!e.target.closest('.search-wrap')) {
+        document.getElementById('searchResults').classList.remove('open');
+      }
+    });
+
+    const searchInput = document.getElementById('searchInput');
+    const searchResults = document.getElementById('searchResults');
+    searchInput.addEventListener('input', () => {
+      const q = searchInput.value.trim().toLowerCase();
+      if (!q) {
+        searchResults.classList.remove('open');
+        return;
+      }
+      const matches = PAGES.filter(
+        (p) => p.title.toLowerCase().includes(q) || p.summary.toLowerCase().includes(q) || p.group.toLowerCase().includes(q)
+      );
+      searchResults.innerHTML = matches.length
+        ? matches.map((p) => `<div class="search-item" data-jump="${p.id}"><strong>${p.title}</strong><small>${p.group} &mdash; ${p.summary}</small></div>`).join('')
+        : `<div class="search-item"><small>No matching wiki pages</small></div>`;
+      searchResults.classList.add('open');
+    });
+
+    searchResults.addEventListener('click', (e) => {
+      const item = e.target.closest('[data-jump]');
+      if (!item) return;
+      location.hash = '#' + item.dataset.jump;
+      searchInput.value = '';
+      searchResults.classList.remove('open');
+    });
+
+    document.getElementById('menuBtn').addEventListener('click', () => {
+      document.getElementById('sidebar').classList.toggle('open');
+    });
+
+    const themeBtn = document.getElementById('themeBtn');
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      themeBtn.textContent = next === 'dark' ? 'Light' : 'Dark';
+    });
+
+    const imgLightbox = document.getElementById('imgLightbox');
+    const lightboxImg = document.getElementById('lightboxImg');
+    const lightboxTitle = document.getElementById('lightboxTitle');
+    const lightboxMeta = document.getElementById('lightboxMeta');
+    const lightboxLink = document.getElementById('lightboxLink');
+
+    function openLightbox(src, title, meta, url) {
+      lightboxImg.src = src;
+      lightboxImg.alt = title;
+      lightboxTitle.textContent = title;
+      lightboxMeta.textContent = meta || '';
+      lightboxLink.href = url || '#';
+      imgLightbox.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeLightbox() {
+      if (!imgLightbox.classList.contains('open')) return;
+      imgLightbox.classList.remove('open');
+      lightboxImg.src = '';
+      document.body.style.overflow = '';
+    }
+
+    document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
+    imgLightbox.addEventListener('click', (e) => {
+      if (e.target === imgLightbox) closeLightbox();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLightbox();
+    });
+
+    window.addEventListener('hashchange', renderPage);
+    renderPage();
+  </script>
+</body>
+</html>
