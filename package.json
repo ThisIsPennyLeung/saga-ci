@@ -1,6 +1,6 @@
 {
   "name": "saga-ci",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Saga-pattern CI/CD workflow runner with sequential/parallel groups, reverse-order compensating rollback, and aligned GitHub Step Summary reporting.",
   "type": "module",
   "main": "./dist/index.js",
