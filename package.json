@@ -1,0 +1,72 @@
+{
+  "name": "saga-ci",
+  "version": "1.0.1",
+  "description": "Saga-pattern CI/CD workflow runner with sequential/parallel groups, reverse-order compensating rollback, and aligned GitHub Step Summary reporting.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./ci-workflow": {
+      "types": "./dist/ci-workflow.d.ts",
+      "import": "./dist/ci-workflow.js"
+    },
+    "./command": {
+      "types": "./dist/ICommand.d.ts",
+      "import": "./dist/ICommand.js"
+    },
+    "./group-command": {
+      "types": "./dist/GroupCommand.d.ts",
+      "import": "./dist/GroupCommand.js"
+    },
+    "./workflow-builder": {
+      "types": "./dist/IWorkflowBuilder.d.ts",
+      "import": "./dist/IWorkflowBuilder.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ThisIsPennyLeung/saga-ci.git"
+  },
+  "homepage": "https://thisispennyleung.github.io/saga-ci/",
+  "bugs": {
+    "url": "https://github.com/ThisIsPennyLeung/saga-ci/issues"
+  },
+  "author": "Penny Leung",
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test",
+    "test": "node --test test/*.test.mjs",
+    "example:basic": "node examples/01-basic-pipeline.ts",
+    "example:rollback": "node examples/02-parallel-fork-rollback.ts",
+    "example:continue": "node examples/03-continue-on-error.ts"
+  },
+  "keywords": [
+    "ci",
+    "cd",
+    "workflow",
+    "saga",
+    "rollback",
+    "github-actions",
+    "step-summary",
+    "command-pattern"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
