@@ -33,15 +33,15 @@ Both `Fan-out Example` and `Fan-out Rollback Example` SHALL represent the topolo
 #### Scenario: Fan-out Rollback Example fails at step 3 and compensates both branches plus step 1
 - **WHEN** the user runs the simulator on `Fan-out Rollback Example`
 - **THEN** step `1` and both parallel `(2.1 --> 2.2)` branches complete with `Do = SUCCESS`
-- **AND** step `3` starts after both branches succeed and finishes with `Do = FAILED` and `Undo = -` (because plain top-level failed steps are not passed to `undo()`)
-- **AND** rollback compensates both `(2.2 -> 2.1)` branches and step `1` in reverse order, marking each reversible completed item `REVERTED`
+- **AND** step `3` starts after both branches succeed and finishes with `Do = FAILED`, evaluating `shouldUndo(context, snapshot)` which returns `false` (`Undo = SKIPPED`) when no partial mutation requires compensation
+- **AND** rollback compensates both `(2.2 -> 2.1)` branches and step `1` in reverse order, marking each item whose `shouldUndo` returns `true` as `REVERTED`
 
 ### Requirement: Simulator rollback eligibility matches CiWorkFlow and GroupCommand semantics
-The browser simulator SHALL follow `saga-ci` compensation rules: plain top-level `FAILED` steps are not passed to `undo()`, `SKIPPED` and `hasUndo: false` (`N/A`) steps are excluded from `undo()`, children inside a group (`SUCCESS` or `FAILED`) are undone in reverse order, an `undo()` failure marks `Undo = FAILED` and continues compensating earlier eligible steps, and `continueOnError: true` runs all steps forward without rollback.
+The browser simulator SHALL mirror `saga-ci` compensation rules: `PENDING`, `SKIPPED`, and `SHIELDED` items are excluded from `shouldUndo`; eligible `SUCCESS` and `FAILED` items evaluate `shouldUndo(context, snapshot)`, marking `Undo = SKIPPED` on `false` or running `undo()` on `true`; `undo()` failures mark `FAILED` and continue unwinding; and `continueOnError: true` skips rollback.
 
 #### Scenario: Top-level plain step failure skips undo on itself
-- **WHEN** a top-level plain step fails in `Rollback Example` or `Rollback Fail Example`
-- **THEN** the failed top-level step retains `Do = FAILED` and `Undo = -` while earlier reversible `SUCCESS` steps are undone in reverse order
+- **WHEN** a top-level plain step fails in `Rollback Example` or `Rollback Fail Example` with `shouldUndo` returning `false`
+- **THEN** the failed top-level step records `Do = FAILED` and `Undo = SKIPPED` while earlier eligible `SUCCESS` steps are undone in reverse order
 
 #### Scenario: Best-effort undo failure continues unwinding earlier steps
 - **WHEN** the user runs `Rollback Fail Example` and an intermediate step throws during `undo()`
@@ -114,7 +114,7 @@ Inline `<code>` elements inside documentation wiki articles (`docs/index.html`, 
 - **THEN** each status `<code>` element renders with its corresponding semantic status tint and text color matching the simulator badge palette in both light and dark themes
 
 #### Scenario: Viewing API method, type, and option tokens inline
-- **WHEN** a user reads inline `<code>` elements referencing API methods (such as `do()`, `undo()`, `shouldDo()`, `run()`), types (`CiWorkFlow`, `GroupCommand`, `ICommand`), or booleans/options (`true`, `false`, `continueOnError`, `maxConcurrency`)
+- **WHEN** a user reads inline `<code>` elements referencing API methods (such as `takeSnapshot()`, `shouldDo()`, `do()`, `shouldUndo()`, `undo()`, `run()`), types (`CiWorkFlow`, `GroupCommand`, `Command`, `WorkflowContext`, `DoStatus`, `UndoStatus`), or booleans/options (`true`, `false`, `continueOnError`, `maxConcurrency`)
 - **THEN** those inline `<code>` elements display subtle theme-aware syntax colors while fenced `<pre>` blocks and headings remain properly styled
 
 ### Requirement: API Reference CiWorkFlow signatures use TypeScript syntax highlighting
@@ -122,4 +122,11 @@ The `Signature` column of the `CiWorkFlow` table on the `API Reference` page (`#
 
 #### Scenario: Inspecting CiWorkFlow method signatures on API Reference
 - **WHEN** a user navigates to the `API Reference` page (`#api`) and views the `CiWorkFlow` table
-- **THEN** every `<code>` element in the `Signature` column displays TypeScript token colors for keywords, types, methods, parameters, and defaults in both light and dark themes
+- **THEN** every `<code>` element in the `Signature` column reflects the updated `Command`-based signatures (without `hasUndo`) and displays TypeScript token colors for keywords, types, methods, parameters, and defaults in both light and dark themes
+
+### Requirement: Wiki documentation and TypeScript code snippets reflect Command, snapshot, and WorkflowContext
+`docs/index.html` (`Commands & Lifecycle`, `Groups & Parallel Forks`, `API Reference`, and the `TypeScript Code` snippets on all six example pages) and `README.md` SHALL document and demonstrate subclassing `Command<TData, TSnapshot>`, implementing all five `(context, snapshot)` lifecycle methods, passing `WorkflowContext<TData>`, and using `DoStatus` and `UndoStatus` enum objects without `ICommand` or `hasUndo`.
+
+#### Scenario: Reading Commands & Lifecycle and Example TypeScript snippets
+- **WHEN** a user visits `Commands & Lifecycle` (`#commands`) or views the `TypeScript Code` section of any of the six example pages
+- **THEN** the documentation and code snippets use `extends Command`, show `takeSnapshot`, `shouldDo`, `do`, `shouldUndo`, and `undo` with `(context, snapshot)` parameters, and omit `ICommand` and `hasUndo`

@@ -1,44 +1,52 @@
-import { CiWorkFlow } from '../src/index.ts';
+import { CiWorkFlow, Command } from '../src/index.ts';
+import type { WorkflowContext } from '../src/index.ts';
+
+class ActionCommand extends Command<unknown, void> {
+  public readonly name: string;
+  private readonly action: () => Promise<void> | void;
+
+  constructor(name: string, action: () => Promise<void> | void) {
+    super();
+    this.name = name;
+    this.action = action;
+  }
+
+  public takeSnapshot(_context: WorkflowContext<unknown>): void {
+    return undefined;
+  }
+
+  public shouldDo(_context: WorkflowContext<unknown>, _snapshot: void): boolean {
+    return true;
+  }
+
+  public async do(_context: WorkflowContext<unknown>, _snapshot: void): Promise<void> {
+    await this.action();
+  }
+
+  public shouldUndo(_context: WorkflowContext<unknown>, _snapshot: void): boolean {
+    return false;
+  }
+
+  public undo(_context: WorkflowContext<unknown>, _snapshot: void): void {}
+}
 
 // continueOnError: true runs every step and skips compensating rollback —
 // ideal for teardown/cleanup or diagnostic audit workflows.
 const teardown = new CiWorkFlow({ continueOnError: true });
 
 teardown.register(
-  {
-    name: 'Drain Traffic from Edge',
-    shouldDo: () => true,
-    do: async () => {
-      console.log('Edge traffic drained');
-    },
-    undo: () => {},
-  },
-  false
+  new ActionCommand('Drain Traffic from Edge', () => {
+    console.log('Edge traffic drained');
+  })
 );
 
 teardown.registerGroup('Teardown Resources', [
-  {
-    command: {
-      name: 'Delete Preview Container',
-      shouldDo: () => true,
-      do: async () => {
-        throw new Error('Preview container already terminated (404)');
-      },
-      undo: () => {},
-    },
-    hasUndo: false,
-  },
-  {
-    command: {
-      name: 'Delete Preview DNS Record',
-      shouldDo: () => true,
-      do: async () => {
-        console.log('Preview DNS record removed');
-      },
-      undo: () => {},
-    },
-    hasUndo: false,
-  },
+  new ActionCommand('Delete Preview Container', () => {
+    throw new Error('Preview container already terminated (404)');
+  }),
+  new ActionCommand('Delete Preview DNS Record', () => {
+    console.log('Preview DNS record removed');
+  }),
 ]);
 
 try {

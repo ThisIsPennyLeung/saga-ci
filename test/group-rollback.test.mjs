@@ -1,38 +1,60 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import { Command, DoStatus, UndoStatus } from '../src/ICommand.ts';
 import { CiWorkFlow } from '../src/ci-workflow.ts';
 import { GroupCommand, ParallelGroupCommand } from '../src/GroupCommand.ts';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Builds a command that records `<name>:do` and `<name>:undo` in `events`.
- * Options:
- * - ms: delay inside do()
- * - failOnDo: do() throws this message after recording its start
- * - failOnUndo: undo() throws this message after recording its start
- * - skip: shouldDo() returns false
- */
-const recorder = (name, events, options = {}) => ({
-  name,
-  shouldDo: () => !options.skip,
-  do: async () => {
-    events.push(`${name}:do`);
-    if (options.ms) {
-      await delay(options.ms);
-    }
-    if (options.failOnDo) {
-      throw new Error(options.failOnDo);
-    }
-  },
-  undo: async () => {
-    events.push(`${name}:undo`);
-    if (options.failOnUndo) {
-      throw new Error(options.failOnUndo);
-    }
-  },
-});
+class RecorderCommand extends Command {
+  constructor(name, events, options = {}) {
+    super();
+    this.name = name;
+    this.events = events;
+    this.options = options;
+  }
 
+  takeSnapshot() {
+    if (this.options.failOnSnapshot) {
+      throw new Error(this.options.failOnSnapshot);
+    }
+    return { token: `${this.name}:snap` };
+  }
+
+  shouldDo() {
+    return !this.options.skip;
+  }
+
+  async do(_context, snapshot) {
+    this.events.push(`${this.name}:do`);
+    assert.equal(snapshot.token, `${this.name}:snap`);
+    if (this.options.ms) {
+      await delay(this.options.ms);
+    }
+    if (this.options.failOnDo) {
+      throw new Error(this.options.failOnDo);
+    }
+  }
+
+  shouldUndo(_context, snapshot) {
+    assert.equal(snapshot.token, `${this.name}:snap`);
+    this.events.push(`${this.name}:shouldUndo`);
+    if (this.options.failOnShouldUndo) {
+      throw new Error(this.options.failOnShouldUndo);
+    }
+    return this.options.shouldUndo ?? true;
+  }
+
+  async undo(_context, snapshot) {
+    assert.equal(snapshot.token, `${this.name}:snap`);
+    this.events.push(`${this.name}:undo`);
+    if (this.options.failOnUndo) {
+      throw new Error(this.options.failOnUndo);
+    }
+  }
+}
+
+const recorder = (name, events, options = {}) => new RecorderCommand(name, events, options);
 const undoEventsOf = (events) => events.filter((event) => event.endsWith(':undo'));
 
 test('group rollback: failed parallel branch triggers undo of earlier succeeded siblings in reverse order', async () => {
@@ -48,9 +70,9 @@ test('group rollback: failed parallel branch triggers undo of earlier succeeded 
 
   // Every branch settled before compensation; the failed branch is compensated first (reverse item order).
   assert.deepEqual(undoEventsOf(events), ['failing:undo', 's2:undo', 's1:undo']);
-  assert.equal(fork.items[0].undoStatus, 'REVERTED');
-  assert.equal(fork.items[1].undoStatus, 'REVERTED');
-  assert.equal(fork.items[2].undoStatus, 'REVERTED');
+  assert.equal(fork.items[0].undoStatus, UndoStatus.REVERTED);
+  assert.equal(fork.items[1].undoStatus, UndoStatus.REVERTED);
+  assert.equal(fork.items[2].undoStatus, UndoStatus.REVERTED);
 });
 
 test('group rollback: failed chain child is compensated and earlier chain children are undone in reverse order', async () => {
@@ -65,11 +87,11 @@ test('group rollback: failed chain child is compensated and earlier chain childr
   await chain.undo();
 
   assert.deepEqual(undoEventsOf(events), ['c2 partial:undo', 'c1:undo']);
-  assert.equal(chain.items[2].doStatus, 'PENDING');
-  assert.equal(chain.items[2].undoStatus, '-');
+  assert.equal(chain.items[2].doStatus, DoStatus.PENDING);
+  assert.equal(chain.items[2].undoStatus, UndoStatus.NONE);
 });
 
-test('group rollback: a skipped child (shouldDo false) is excluded from undo', async () => {
+test('group rollback: a skipped child (shouldDo false) is excluded from shouldUndo and undo', async () => {
   const events = [];
   const chain = new GroupCommand('Chain with skip', [
     recorder('x', events),
@@ -83,8 +105,41 @@ test('group rollback: a skipped child (shouldDo false) is excluded from undo', a
 
   assert.deepEqual(events.filter((event) => event.startsWith('skipped:')), []);
   assert.deepEqual(undoEventsOf(events), ['z:undo', 'y:undo', 'x:undo']);
-  assert.equal(chain.items[1].doStatus, 'SKIPPED');
-  assert.equal(chain.items[1].undoStatus, 'N/A');
+  assert.equal(chain.items[1].doStatus, DoStatus.SKIPPED);
+  assert.equal(chain.items[1].undoStatus, UndoStatus.NA);
+});
+
+test('group rollback: shouldUndo returning false marks item SKIPPED without calling undo()', async () => {
+  const events = [];
+  const chain = new GroupCommand('Chain with shouldUndo false', [
+    recorder('keep', events),
+    recorder('noop-failed', events, { failOnDo: 'failed before mutating', shouldUndo: false }),
+  ]);
+
+  await assert.rejects(chain.do(), /failed before mutating/);
+  await chain.undo();
+
+  assert.deepEqual(undoEventsOf(events), ['keep:undo']);
+  assert.equal(chain.items[1].doStatus, DoStatus.FAILED);
+  assert.equal(chain.items[1].undoStatus, UndoStatus.SKIPPED);
+  assert.equal(chain.items[0].undoStatus, UndoStatus.REVERTED);
+});
+
+test('group rollback: snapshot-failed child does not invoke shouldUndo or undo', async () => {
+  const events = [];
+  const chain = new GroupCommand('Chain with snapshot failure', [
+    recorder('before', events),
+    recorder('bad-snap', events, { failOnSnapshot: 'cannot read snapshot' }),
+  ]);
+
+  await assert.rejects(chain.do(), /cannot read snapshot/);
+  await chain.undo();
+
+  assert.deepEqual(events.filter((e) => e.startsWith('bad-snap:')), []);
+  assert.equal(chain.items[1].doStatus, DoStatus.FAILED);
+  assert.equal(chain.items[1].hasSnapshot, false);
+  assert.equal(chain.items[1].undoStatus, UndoStatus.NONE);
+  assert.equal(chain.items[0].undoStatus, UndoStatus.REVERTED);
 });
 
 test('group rollback: an undo that throws is reported as FAILED, remaining undos still run, and one aggregate error is thrown', async () => {
@@ -105,26 +160,17 @@ test('group rollback: an undo that throws is reported as FAILED, remaining undos
   });
 
   assert.deepEqual(undoEventsOf(events), ['u3:undo', 'u2:undo', 'u1:undo']);
-  assert.equal(chain.items[0].undoStatus, 'REVERTED');
-  assert.equal(chain.items[1].undoStatus, 'FAILED');
+  assert.equal(chain.items[0].undoStatus, UndoStatus.REVERTED);
+  assert.equal(chain.items[1].undoStatus, UndoStatus.FAILED);
   assert.equal(chain.items[1].error?.message, 'drop database refused');
-  assert.equal(chain.items[2].undoStatus, 'REVERTED');
+  assert.equal(chain.items[2].undoStatus, UndoStatus.REVERTED);
 });
 
 test('CiWorkFlow end to end: nested fork with one failed branch compensates all completed work and the failed child', async () => {
   const events = [];
   const workflow = new CiWorkFlow();
 
-  workflow.register({
-    name: 'Temporary Shield',
-    shouldDo: () => true,
-    do: () => {
-      events.push('shield:do');
-    },
-    undo: () => {
-      events.push('shield:undo');
-    },
-  });
+  workflow.register(recorder('shield', events));
 
   const authChain = new GroupCommand('auth chain', [
     { command: recorder('auth 4.1', events), label: 'auth 4.1' },
@@ -161,10 +207,10 @@ test('CiWorkFlow end to end: nested fork with one failed branch compensates all 
   assert.ok(undo.indexOf('ticket 4.2:undo') < undo.indexOf('ticket 4.1:undo'));
   assert.equal(undo.at(-1), 'shield:undo');
 
-  assert.equal(ticketChain.items[1].doStatus, 'FAILED');
-  assert.equal(ticketChain.items[1].undoStatus, 'REVERTED');
-  assert.equal(authChain.items[0].undoStatus, 'REVERTED');
-  assert.equal(authChain.items[1].undoStatus, 'REVERTED');
+  assert.equal(ticketChain.items[1].doStatus, DoStatus.FAILED);
+  assert.equal(ticketChain.items[1].undoStatus, UndoStatus.REVERTED);
+  assert.equal(authChain.items[0].undoStatus, UndoStatus.REVERTED);
+  assert.equal(authChain.items[1].undoStatus, UndoStatus.REVERTED);
 });
 
 test('CiWorkFlow end to end: a failing undo inside a nested chain is reported as rollback failure', async () => {
@@ -199,6 +245,6 @@ test('CiWorkFlow end to end: a failing undo inside a nested chain is reported as
   assert.ok(undo.includes('auth 4.1:undo'));
   assert.ok(undo.includes('ticket 4.1:undo'));
   assert.ok(undo.includes('ticket 4.2:undo'));
-  assert.equal(authChain.items[0].undoStatus, 'FAILED');
-  assert.equal(authChain.items[1].undoStatus, 'REVERTED');
+  assert.equal(authChain.items[0].undoStatus, UndoStatus.FAILED);
+  assert.equal(authChain.items[1].undoStatus, UndoStatus.REVERTED);
 });

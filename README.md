@@ -4,7 +4,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.0.0-brightgreen.svg)](package.json)
 
 A lightweight, zero-dependency **Saga-pattern CI/CD workflow runner** for Node.js and TypeScript.  
-Wrap deployment and automation steps in a `do()` / `undo()` command contract, compose nested sequential or parallel execution groups, automatically roll back in reverse order on failure, and stream aligned status tables straight to `$GITHUB_STEP_SUMMARY`.
+Subclass `Command` with explicit `takeSnapshot()`, `shouldDo()`, `do()`, `shouldUndo()`, and `undo()` methods, share scoped `WorkflowContext` across steps, compose nested sequential or parallel execution groups, automatically roll back in reverse order on failure, and stream aligned status tables straight to `$GITHUB_STEP_SUMMARY`.
 
 **Documentation Wiki & Live Simulator:** [https://thisispennyleung.github.io/saga-ci/](https://thisispennyleung.github.io/saga-ci/)  
 **Install:** `npm install saga-ci`
@@ -16,53 +16,63 @@ Splitting a deployment pipeline across native GitHub Actions jobs (`needs:`, `st
 - **Per-job startup overhead:** Every separate GitHub Actions job pays runner queue wait time, VM boot, `actions/checkout`, and toolchain/dependency setup—turning fine-grained parallel steps into minutes of waiting.
 - **Awkward cross-job rollback:** GitHub Actions has no built-in Saga/compensation model; tracking which steps actually ran, skipping converged work, and unwinding partial failures across jobs requires passing outputs or artifacts and writing fragile `if: failure()` cleanup YAML.
 
-`saga-ci` moves that orchestration inside a **single GitHub Actions job**. In one Node.js/TypeScript process, you get in-process async parallelism (`maxConcurrency`), conditional skipping (`shouldDo`), automatic reverse-order `undo()` rollback across sequential and parallel groups, and live Markdown status tables in `$GITHUB_STEP_SUMMARY`—without waiting on extra runners.
+`saga-ci` moves that orchestration inside a **single GitHub Actions job**. In one Node.js/TypeScript process, you get in-process async parallelism (`maxConcurrency`), snapshot-based state checks (`takeSnapshot` + `shouldDo` + `shouldUndo`), automatic reverse-order `undo()` rollback across sequential and parallel groups, and live Markdown status tables in `$GITHUB_STEP_SUMMARY`—without waiting on extra runners.
 
 ## Quick Start
 
 ```ts
-import { CiWorkFlow } from 'saga-ci';
+import { CiWorkFlow, Command } from 'saga-ci';
+import type { WorkflowContext } from 'saga-ci';
 
-const workflow = new CiWorkFlow();
+interface DeployData {
+  dbReady: boolean;
+}
 
-workflow.register(
-  {
-    name: 'Preflight Check',
-    shouldDo: () => true,
-    do: async () => console.log('Checking credentials...'),
-    undo: () => {},
-  },
-  false // hasUndo = false -> Undo column shows N/A
-);
+class PreflightCommand extends Command<DeployData, void> {
+  public readonly name = 'Preflight Check';
+  public takeSnapshot(): void {}
+  public shouldDo(): boolean {
+    return true;
+  }
+  public async do(): Promise<void> {
+    console.log('Checking credentials...');
+  }
+  public shouldUndo(): boolean {
+    return false;
+  }
+  public undo(): void {}
+}
 
-workflow.register({
-  name: 'Provision Database',
-  shouldDo: () => true,
-  do: async () => console.log('Database ready'),
-  undo: async () => console.log('Rolling back database'),
-});
+class ProvisionDbCommand extends Command<DeployData, { dbReady: boolean }> {
+  public readonly name = 'Provision Database';
+  public takeSnapshot(ctx: WorkflowContext<DeployData>) {
+    return { dbReady: ctx.data.dbReady };
+  }
+  public shouldDo(_ctx: WorkflowContext<DeployData>, snap: { dbReady: boolean }): boolean {
+    return !snap.dbReady;
+  }
+  public async do(ctx: WorkflowContext<DeployData>): Promise<void> {
+    ctx.data.dbReady = true;
+    console.log('Database ready');
+  }
+  public shouldUndo(ctx: WorkflowContext<DeployData>, snap: { dbReady: boolean }): boolean {
+    return ctx.data.dbReady !== snap.dbReady;
+  }
+  public async undo(ctx: WorkflowContext<DeployData>, snap: { dbReady: boolean }): Promise<void> {
+    ctx.data.dbReady = snap.dbReady;
+    console.log('Rolling back database');
+  }
+}
+
+const workflow = new CiWorkFlow<DeployData>({ data: { dbReady: false } });
+workflow.register(new PreflightCommand());
+workflow.register(new ProvisionDbCommand());
 
 workflow.registerParallel(
   'Deploy Services',
   [
-    {
-      command: {
-        name: 'Deploy API',
-        shouldDo: () => true,
-        do: async () => console.log('API deployed'),
-        undo: async () => console.log('API reverted'),
-      },
-      label: 'api',
-    },
-    {
-      command: {
-        name: 'Deploy Worker',
-        shouldDo: () => true,
-        do: async () => console.log('Worker deployed'),
-        undo: async () => console.log('Worker reverted'),
-      },
-      label: 'worker',
-    },
+    { command: deployApiCommand, label: 'api' },
+    { command: deployWorkerCommand, label: 'worker' },
   ],
   2 // maxConcurrency
 );
@@ -72,7 +82,9 @@ await workflow.run();
 
 ## Key Features
 
-- **Reverse-Order Saga Rollback** — Automatically runs `undo()` on completed steps (and failed partial steps inside groups) in reverse order when a failure occurs.
+- **Snapshot-Driven Saga Lifecycle (`Command`)** — Every step explicitly implements `takeSnapshot(context)`, `shouldDo(context, snapshot)`, `do(context, snapshot)`, `shouldUndo(context, snapshot)`, and `undo(context, snapshot)`.
+- **Scoped `WorkflowContext<TData>`** — Gives every command a read-only `context.workflow` view of step statuses (`DoStatus` / `UndoStatus`) alongside a typed shared `context.data` bag.
+- **Reverse-Order Saga Rollback** — Automatically evaluates `shouldUndo()` and runs `undo()` on eligible `SUCCESS` and `FAILED` steps in reverse order when a failure occurs (`UndoStatus.SKIPPED` when `shouldUndo()` returns `false`).
 - **Sequential & Parallel Groups** — Nest `GroupCommand` chains inside `ParallelGroupCommand` forks with optional `maxConcurrency` limits, module `label` prefixes, and custom `subStep` numbering.
 - **Conditional Skipping (`shouldDo`)** — Return `false` to skip steps cleanly (`SKIPPED` / `N/A`) and exclude them from rollback.
 - **Teardown / Audit Mode (`continueOnError`)** — Run all steps forward without rollback and throw a composite error at the end.

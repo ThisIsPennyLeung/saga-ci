@@ -851,8 +851,8 @@
             </thead>
             <tbody>
               <tr><td><strong>Parallelism</strong></td><td>Spawns a separate runner VM per job (queue + checkout + setup each time)</td><td>Runs concurrent branches in-process with <code>maxConcurrency</code> on one runner</td></tr>
-              <tr><td><strong>Conditional skips</strong></td><td><code>if:</code> expressions scattered across jobs and step outputs</td><td>Local <code>shouldDo()</code> logic with typed state</td></tr>
-              <tr><td><strong>Rollback on failure</strong></td><td>Fragile <code>if: failure()</code> cleanup jobs with cross-job artifact wiring</td><td>Automatic reverse-order <code>undo()</code> across completed and partial group steps</td></tr>
+              <tr><td><strong>Conditional skips</strong></td><td><code>if:</code> expressions scattered across jobs and step outputs</td><td>Snapshot + <code>shouldDo(context, snapshot)</code> logic with typed state</td></tr>
+              <tr><td><strong>Rollback on failure</strong></td><td>Fragile <code>if: failure()</code> cleanup jobs with cross-job artifact wiring</td><td>Automatic reverse-order <code>shouldUndo()</code> / <code>undo()</code> with pre-step snapshots</td></tr>
               <tr><td><strong>Visibility</strong></td><td>Split across separate job logs in the workflow graph</td><td>Unified live Markdown table in <code>$GITHUB_STEP_SUMMARY</code></td></tr>
             </tbody>
           </table>
@@ -867,7 +867,7 @@
               </defs>
               <g font-family="sans-serif" font-size="12" text-anchor="middle">
                 <rect x="10" y="18" width="140" height="44" rx="8" fill="#ddf4ff" stroke="#0969da"></rect>
-                <text x="80" y="44" fill="#1f2328" font-weight="600">1. Preflight (N/A)</text>
+                <text x="80" y="44" fill="#1f2328" font-weight="600">1. Preflight (shouldUndo: false)</text>
 
                 <line x1="150" y1="40" x2="195" y2="40" stroke="#1a7f37" stroke-width="2" marker-end="url(#arrow)"></line>
 
@@ -899,6 +899,8 @@
 
           <h2>Core Capabilities</h2>
           <ul>
+            <li><strong>Explicit snapshot lifecycle</strong> via <code>Command</code> (<code>takeSnapshot</code>, <code>shouldDo</code>, <code>do</code>, <code>shouldUndo</code>, <code>undo</code>).</li>
+            <li><strong>Scoped <code>WorkflowContext&lt;TData&gt;</code></strong> exposing read-only workflow status views alongside a shared typed <code>data</code> bag.</li>
             <li><strong>Reverse-order compensation</strong> across sequential steps, parallel groups, and nested branch chains.</li>
             <li><strong>Conditional execution</strong> via <code>shouldDo()</code> to skip converged steps without rolling them back later.</li>
             <li><strong>Bounded concurrency</strong> (<code>maxConcurrency</code>) for parallel build/deploy waves.</li>
@@ -920,35 +922,49 @@
           ${codeBlock('bash', 'npm install saga-ci')}
 
           <h2>Your First Workflow</h2>
-          <p>Create a script (for example <code>deploy.ts</code> or <code>deploy.mjs</code>) and register steps on a <code>CiWorkFlow</code> instance:</p>
-          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+          <p>Create a script (for example <code>deploy.ts</code> or <code>deploy.mjs</code>), subclass <code>Command</code>, and register steps on a <code>CiWorkFlow</code> instance:</p>
+          ${codeBlock('ts', `import { CiWorkFlow, Command } from 'saga-ci';
+import type { WorkflowContext } from 'saga-ci';
 
-const workflow = new CiWorkFlow();
+interface DeployData {
+  previewUrl?: string;
+}
 
-// Step 1: Read-only check (hasUndo = false -> Undo is N/A)
-workflow.register(
-  {
-    name: 'Validate Environment',
-    shouldDo: () => true,
-    do: async () => {
-      if (!process.env.API_TOKEN) throw new Error('Missing API_TOKEN');
-    },
-    undo: () => {},
-  },
-  false
-);
+class ValidateEnvCommand extends Command<DeployData, void> {
+  public readonly name = 'Validate Environment';
+  public takeSnapshot(): void {}
+  public shouldDo(): boolean { return true; }
+  public async do(): Promise<void> {
+    if (!process.env.API_TOKEN) throw new Error('Missing API_TOKEN');
+  }
+  public shouldUndo(): boolean { return false; }
+  public undo(): void {}
+}
 
-// Step 2: Reversible action
-workflow.register({
-  name: 'Create Preview Environment',
-  shouldDo: () => true,
-  do: async () => {
+class CreatePreviewCommand extends Command<DeployData, { hadPreview: boolean }> {
+  public readonly name = 'Create Preview Environment';
+  public takeSnapshot(ctx: WorkflowContext<DeployData>) {
+    return { hadPreview: Boolean(ctx.data.previewUrl) };
+  }
+  public shouldDo(_ctx: WorkflowContext<DeployData>, snap: { hadPreview: boolean }): boolean {
+    return !snap.hadPreview;
+  }
+  public async do(ctx: WorkflowContext<DeployData>): Promise<void> {
+    ctx.data.previewUrl = 'https://preview.example.dev';
     console.log('Preview created');
-  },
-  undo: async () => {
+  }
+  public shouldUndo(ctx: WorkflowContext<DeployData>, snap: { hadPreview: boolean }): boolean {
+    return Boolean(ctx.data.previewUrl) && !snap.hadPreview;
+  }
+  public async undo(ctx: WorkflowContext<DeployData>): Promise<void> {
+    delete ctx.data.previewUrl;
     console.log('Preview deleted');
-  },
-});
+  }
+}
+
+const workflow = new CiWorkFlow<DeployData>({ data: {} });
+workflow.register(new ValidateEnvCommand());
+workflow.register(new CreatePreviewCommand());
 
 await workflow.run();`)}
 
@@ -975,11 +991,11 @@ await workflow.run();`)}
         group: 'Examples',
         title: 'Happy Example',
         simId: 'happy',
-        summary: 'Sequential steps with shouldDo() skipping and hasUndo: false (N/A) completing cleanly.',
+        summary: 'Sequential steps with shouldDo() skipping and explicit Command subclasses completing cleanly.',
         render: () => `
           <h1>Happy Example</h1>
           <p>
-            A sequential release pipeline where Step 1 is read-only (<code>hasUndo: false</code> &rarr; <code>N/A</code>),
+            A sequential release pipeline where Step 1 is read-only (<code>shouldUndo()</code> returns <code>false</code>),
             Step 2 skips via <code>shouldDo()</code> returning <code>false</code> (<code>SKIPPED</code> / <code>N/A</code>),
             and Steps 3&ndash;4 complete successfully.
           </p>
@@ -988,40 +1004,41 @@ await workflow.run();`)}
           ${simulatorWidget('Happy Path + Skip Simulation')}
 
           <h2>TypeScript Code</h2>
-          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+          ${codeBlock('ts', `import { CiWorkFlow, Command } from 'saga-ci';
+import type { WorkflowContext } from 'saga-ci';
+
+class DemoStep extends Command<unknown, { applied: boolean }> {
+  public readonly name: string;
+  constructor(
+    name: string,
+    private readonly opts: { skip?: boolean; reversible?: boolean } = {}
+  ) {
+    super();
+    this.name = name;
+  }
+  public takeSnapshot(): { applied: boolean } {
+    return { applied: false };
+  }
+  public shouldDo(): boolean {
+    return !this.opts.skip;
+  }
+  public async do(_ctx: WorkflowContext, snap: { applied: boolean }): Promise<void> {
+    snap.applied = true;
+    console.log(\`Completed: \${this.name}\`);
+  }
+  public shouldUndo(_ctx: WorkflowContext, snap: { applied: boolean }): boolean {
+    return (this.opts.reversible ?? true) && snap.applied;
+  }
+  public async undo(): Promise<void> {
+    console.log(\`Reverted: \${this.name}\`);
+  }
+}
 
 const workflow = new CiWorkFlow();
-
-workflow.register(
-  {
-    name: 'Preflight Environment Check',
-    shouldDo: () => true,
-    do: async () => console.log('Preflight OK'),
-    undo: () => {},
-  },
-  false // read-only: Undo is N/A
-);
-
-workflow.register({
-  name: 'Warm Dependency Cache',
-  shouldDo: () => false, // already warm -> SKIPPED, Undo becomes N/A
-  do: async () => console.log('Warming cache'),
-  undo: async () => console.log('Clearing cache'),
-});
-
-workflow.register({
-  name: 'Build Service Bundle',
-  shouldDo: () => true,
-  do: async () => console.log('Bundle built'),
-  undo: async () => console.log('Bundle removed'),
-});
-
-workflow.register({
-  name: 'Promote Release v1.4.0',
-  shouldDo: () => true,
-  do: async () => console.log('Promoted v1.4.0'),
-  undo: async () => console.log('Demoted v1.4.0'),
-});
+workflow.register(new DemoStep('Preflight Environment Check', { reversible: false }));
+workflow.register(new DemoStep('Warm Dependency Cache', { skip: true })); // -> SKIPPED / N/A
+workflow.register(new DemoStep('Build Service Bundle'));
+workflow.register(new DemoStep('Promote Release v1.4.0'));
 
 await workflow.run();`)}
 
@@ -1033,55 +1050,52 @@ await workflow.run();`)}
         group: 'Examples',
         title: 'Rollback Example',
         simId: 'rollback',
-        summary: 'Sequential failure triggers reverse-order undo() for completed earlier steps.',
+        summary: 'Sequential failure triggers reverse-order shouldUndo()/undo() for completed earlier steps.',
         render: () => `
           <h1>Rollback Example</h1>
           <p>
-            When Step 4 (a top-level plain step) throws during <code>do()</code>, forward execution halts immediately.
-            <code>CiWorkFlow</code> leaves the failed plain step at <code>Undo: -</code> (only previously succeeded top-level
-            steps need compensation) and invokes <code>undo()</code> backwards from Step 3 to Step 2, skipping Step 1 (<code>N/A</code>).
+            When Step 4 throws during <code>do()</code>, forward execution halts immediately.
+            <code>CiWorkFlow</code> walks backwards from Step 4 to Step 1 evaluating <code>shouldUndo(context, snapshot)</code>:
+            Step 4 (no partial side effects) and Step 1 (read-only) return <code>false</code> (<code>Undo: SKIPPED</code>),
+            while Steps 3 and 2 return <code>true</code> and execute <code>undo()</code> (<code>Undo: REVERTED</code>).
           </p>
 
           <h2>Interactive Simulator</h2>
           ${simulatorWidget('Sequential Rollback Simulation')}
 
           <h2>TypeScript Code</h2>
-          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+          ${codeBlock('ts', `import { CiWorkFlow, Command } from 'saga-ci';
+
+class StepCommand extends Command<unknown, { mutated: boolean }> {
+  public readonly name: string;
+  constructor(
+    name: string,
+    private readonly opts: { reversible?: boolean; fail?: string } = {}
+  ) {
+    super();
+    this.name = name;
+  }
+  public takeSnapshot() { return { mutated: false }; }
+  public shouldDo() { return true; }
+  public async do(_ctx: unknown, snap: { mutated: boolean }) {
+    if (this.opts.fail) throw new Error(this.opts.fail);
+    snap.mutated = true;
+    console.log(\`Done: \${this.name}\`);
+  }
+  public shouldUndo(_ctx: unknown, snap: { mutated: boolean }) {
+    return (this.opts.reversible ?? true) && snap.mutated;
+  }
+  public async undo() { console.log(\`Undone: \${this.name}\`); }
+}
 
 const workflow = new CiWorkFlow();
-
-workflow.register(
-  {
-    name: 'Preflight Check',
-    shouldDo: () => true,
-    do: async () => console.log('Preflight passed'),
-    undo: () => {},
-  },
-  false
-);
-
-workflow.register({
-  name: 'Enable Maintenance Shield',
-  shouldDo: () => true,
-  do: async () => console.log('Shield enabled'),
-  undo: async () => console.log('Shield disabled'),
-});
-
-workflow.register({
-  name: 'Provision Preview Environment',
-  shouldDo: () => true,
-  do: async () => console.log('Preview provisioned'),
-  undo: async () => console.log('Preview destroyed'),
-});
-
-workflow.register({
-  name: 'Run Smoke Tests',
-  shouldDo: () => true,
-  do: async () => {
-    throw new Error('Healthcheck returned HTTP 503');
-  },
-  undo: async () => console.log('Not called for failed plain top-level step'),
-});
+workflow.register(new StepCommand('Preflight Check', { reversible: false }));
+workflow.register(new StepCommand('Enable Maintenance Shield'));
+workflow.register(new StepCommand('Provision Preview Environment'));
+workflow.register(new StepCommand('Run Smoke Tests', {
+  reversible: false,
+  fail: 'Healthcheck returned HTTP 503',
+}));
 
 await workflow.run();`)}
 
@@ -1114,32 +1128,20 @@ await workflow.run();`)}
           ${codeBlock('ts', `import { CiWorkFlow, GroupCommand } from 'saga-ci';
 
 const workflow = new CiWorkFlow();
-
-workflow.register({
-  name: 'Enable Maintenance Shield',
-  shouldDo: () => true,
-  do: async () => console.log('Shield enabled'),
-  undo: async () => console.log('Shield disabled'),
-});
+workflow.register(new EnableShieldCommand());
 
 const authChain = new GroupCommand('auth-chain', [
-  { command: provisionAuthDb, label: 'auth', subStep: '2.1' },
-  { command: migrateAuthDb, label: 'auth', subStep: '2.2' },
+  { command: new ProvisionDbCommand('auth'), label: 'auth', subStep: '2.1' },
+  { command: new RunMigrationsCommand('auth'), label: 'auth', subStep: '2.2' },
 ]);
 
 const billingChain = new GroupCommand('billing-chain', [
-  { command: provisionBillingDb, label: 'billing', subStep: '2.1' },
-  { command: migrateBillingDb, label: 'billing', subStep: '2.2' },
+  { command: new ProvisionDbCommand('billing'), label: 'billing', subStep: '2.1' },
+  { command: new RunMigrationsCommand('billing'), label: 'billing', subStep: '2.2' },
 ]);
 
 workflow.registerParallel('Microservice Rollout Fork', [authChain, billingChain]);
-
-workflow.register({
-  name: 'Switch Traffic & Finalize',
-  shouldDo: () => true,
-  do: async () => console.log('Traffic switched'),
-  undo: async () => console.log('Traffic restored'),
-});
+workflow.register(new SwitchTrafficCommand());
 
 await workflow.run();`)}
 
@@ -1156,46 +1158,45 @@ await workflow.run();`)}
           <h1>Fan-out Rollback Example</h1>
           <p>
             Same <code>1 --&gt; (2.1--&gt;2.2, 2.1--&gt;2.2) --&gt; 3</code> topology, except both parallel branches succeed and
-            Step 3 (<code>Switch Traffic &amp; Finalize</code>) fails. Because Step 3 is a failed plain top-level step,
-            its <code>undo()</code> is not invoked (<code>Undo = -</code>), and <code>CiWorkFlow</code> compensates both
-            completed <code>(2.2 -&gt; 2.1)</code> branches plus Step 1 in reverse order.
+            Step 3 (<code>Switch Traffic &amp; Finalize</code>) fails. During rollback, Step 3's <code>shouldUndo(context, snapshot)</code>
+            returns <code>false</code> (<code>Undo = SKIPPED</code> because the probe failed before switching traffic), and <code>CiWorkFlow</code>
+            compensates both completed <code>(2.2 -&gt; 2.1)</code> branches plus Step 1 in reverse order.
           </p>
 
           <h2>Interactive Simulator</h2>
           ${simulatorWidget('Parallel Fan-out Rollback Simulation')}
 
           <h2>TypeScript Code</h2>
-          ${codeBlock('ts', `import { CiWorkFlow, GroupCommand } from 'saga-ci';
+          ${codeBlock('ts', `import { CiWorkFlow, Command, GroupCommand } from 'saga-ci';
+
+class SwitchTrafficCommand extends Command<unknown, { switched: boolean }> {
+  public readonly name = 'Switch Traffic & Finalize';
+  public takeSnapshot() { return { switched: false }; }
+  public shouldDo() { return true; }
+  public async do() {
+    throw new Error('Traffic switch health probe failed (503)');
+  }
+  public shouldUndo(_ctx: unknown, snap: { switched: boolean }) {
+    return snap.switched; // false -> Undo = SKIPPED
+  }
+  public async undo() { console.log('Traffic restored'); }
+}
 
 const workflow = new CiWorkFlow();
-
-workflow.register({
-  name: 'Enable Maintenance Shield',
-  shouldDo: () => true,
-  do: async () => console.log('Shield enabled'),
-  undo: async () => console.log('Shield disabled'),
-});
+workflow.register(new EnableShieldCommand());
 
 const authChain = new GroupCommand('auth-chain', [
-  { command: provisionAuthDb, label: 'auth', subStep: '2.1' },
-  { command: migrateAuthDb, label: 'auth', subStep: '2.2' },
+  { command: new ProvisionDbCommand('auth'), label: 'auth', subStep: '2.1' },
+  { command: new RunMigrationsCommand('auth'), label: 'auth', subStep: '2.2' },
 ]);
 
 const billingChain = new GroupCommand('billing-chain', [
-  { command: provisionBillingDb, label: 'billing', subStep: '2.1' },
-  { command: migrateBillingDb, label: 'billing', subStep: '2.2' },
+  { command: new ProvisionDbCommand('billing'), label: 'billing', subStep: '2.1' },
+  { command: new RunMigrationsCommand('billing'), label: 'billing', subStep: '2.2' },
 ]);
 
 workflow.registerParallel('Microservice Rollout Fork', [authChain, billingChain]);
-
-workflow.register({
-  name: 'Switch Traffic & Finalize',
-  shouldDo: () => true,
-  do: async () => {
-    throw new Error('Traffic switch health probe failed (503)');
-  },
-  undo: async () => console.log('Never called when Step 3 fails'),
-});
+workflow.register(new SwitchTrafficCommand());
 
 await workflow.run();`)}
 
@@ -1220,45 +1221,29 @@ await workflow.run();`)}
           ${simulatorWidget('continueOnError: true Simulation')}
 
           <h2>TypeScript Code</h2>
-          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+          ${codeBlock('ts', `import { CiWorkFlow, Command } from 'saga-ci';
+
+class TeardownCommand extends Command<unknown, void> {
+  public readonly name: string;
+  constructor(name: string, private readonly fn: () => Promise<void> | void) {
+    super();
+    this.name = name;
+  }
+  public takeSnapshot(): void {}
+  public shouldDo(): boolean { return true; }
+  public async do(): Promise<void> { await this.fn(); }
+  public shouldUndo(): boolean { return false; }
+  public undo(): void {}
+}
 
 const workflow = new CiWorkFlow({ continueOnError: true });
 
-workflow.register(
-  {
-    name: 'Drain Traffic from Edge',
-    shouldDo: () => true,
-    do: async () => console.log('Traffic drained'),
-    undo: () => {},
-  },
-  false
-);
-
-workflow.register({
-  name: 'Delete Preview Container',
-  shouldDo: () => true,
-  do: async () => {
-    throw new Error('Preview container already terminated (404)');
-  },
-  undo: async () => console.log('Never called in continueOnError mode'),
-});
-
-workflow.register({
-  name: 'Delete Preview DNS Record',
-  shouldDo: () => true,
-  do: async () => console.log('DNS record deleted'),
-  undo: async () => console.log('Never called in continueOnError mode'),
-});
-
-workflow.register(
-  {
-    name: 'Purge Edge Cache',
-    shouldDo: () => true,
-    do: async () => console.log('Edge cache purged'),
-    undo: () => {},
-  },
-  false
-);
+workflow.register(new TeardownCommand('Drain Traffic from Edge', () => console.log('Traffic drained')));
+workflow.register(new TeardownCommand('Delete Preview Container', () => {
+  throw new Error('Preview container already terminated (404)');
+}));
+workflow.register(new TeardownCommand('Delete Preview DNS Record', () => console.log('DNS record deleted')));
+workflow.register(new TeardownCommand('Purge Edge Cache', () => console.log('Edge cache purged')));
 
 await workflow.run();`)}
 
@@ -1283,34 +1268,43 @@ await workflow.run();`)}
           ${simulatorWidget('Best-Effort Undo Failure Simulation')}
 
           <h2>TypeScript Code</h2>
-          ${codeBlock('ts', `import { CiWorkFlow } from 'saga-ci';
+          ${codeBlock('ts', `import { CiWorkFlow, Command } from 'saga-ci';
+
+class IpStep extends Command<unknown, void> {
+  public readonly name = 'Allocate Static IP';
+  public takeSnapshot(): void {}
+  public shouldDo(): boolean { return true; }
+  public async do(): Promise<void> { console.log('IP allocated'); }
+  public shouldUndo(): boolean { return true; }
+  public async undo(): Promise<void> { console.log('IP released'); }
+}
+
+class DbStep extends Command<unknown, void> {
+  public readonly name = 'Create Cloud Database';
+  public takeSnapshot(): void {}
+  public shouldDo(): boolean { return true; }
+  public async do(): Promise<void> { console.log('Database created'); }
+  public shouldUndo(): boolean { return true; }
+  public async undo(): Promise<void> {
+    throw new Error('Drop database refused (active lease)');
+  }
+}
+
+class WorkerStep extends Command<unknown, void> {
+  public readonly name = 'Deploy Edge Worker';
+  public takeSnapshot(): void {}
+  public shouldDo(): boolean { return true; }
+  public async do(): Promise<void> {
+    throw new Error('Worker bundle exceeded size limit');
+  }
+  public shouldUndo(): boolean { return false; }
+  public undo(): void {}
+}
 
 const workflow = new CiWorkFlow();
-
-workflow.register({
-  name: 'Allocate Static IP',
-  shouldDo: () => true,
-  do: async () => console.log('IP allocated'),
-  undo: async () => console.log('IP released'),
-});
-
-workflow.register({
-  name: 'Create Cloud Database',
-  shouldDo: () => true,
-  do: async () => console.log('Database created'),
-  undo: async () => {
-    throw new Error('Drop database refused (active lease)');
-  },
-});
-
-workflow.register({
-  name: 'Deploy Edge Worker',
-  shouldDo: () => true,
-  do: async () => {
-    throw new Error('Worker bundle exceeded size limit');
-  },
-  undo: async () => console.log('Not called for failed plain top-level step'),
-});
+workflow.register(new IpStep());
+workflow.register(new DbStep());
+workflow.register(new WorkerStep());
 
 await workflow.run();`)}
 
@@ -1321,43 +1315,53 @@ await workflow.run();`)}
         id: 'commands',
         group: 'Implement Guide',
         title: 'Commands & Lifecycle',
-        summary: 'How ICommand works: shouldDo, do, undo, and step statuses.',
+        summary: 'How Command works: takeSnapshot, shouldDo, do, shouldUndo, undo, WorkflowContext, and enum statuses.',
         render: () => `
           <h1>Commands &amp; Lifecycle</h1>
-          <p>Every unit of work implements the <code>ICommand&lt;TParams, TState&gt;</code> interface.</p>
+          <p>Every unit of work subclasses <code>Command&lt;TData, TSnapshot&gt;</code> and explicitly implements all five lifecycle methods without silent defaults.</p>
 
-          <h2>The ICommand Contract</h2>
+          <h2>The Command Contract</h2>
           <table class="wiki-table">
             <thead>
               <tr><th>Member</th><th>Required</th><th>Purpose</th></tr>
             </thead>
             <tbody>
               <tr><td><code>name</code></td><td>Yes</td><td>Human-readable label rendered in the status table and failure callouts.</td></tr>
-              <tr><td><code>shouldDo()</code></td><td>Yes</td><td>Evaluated before <code>do()</code>. Return <code>false</code> to mark the step <code>SKIPPED</code> and its undo as <code>N/A</code>.</td></tr>
-              <tr><td><code>do()</code></td><td>Yes</td><td>Performs the forward action. Can store rollback metadata on <code>this.state</code>.</td></tr>
-              <tr><td><code>undo()</code></td><td>Yes</td><td>Reverts side effects created by <code>do()</code>. Can be a no-op when <code>hasUndo</code> is <code>false</code>.</td></tr>
-              <tr><td><code>parameters</code> / <code>state</code></td><td>No</td><td>Typed inputs and runtime state shared between <code>do()</code> and <code>undo()</code>.</td></tr>
+              <tr><td><code>takeSnapshot(context)</code></td><td>Yes</td><td>Captures pre-execution state once before <code>shouldDo()</code> runs.</td></tr>
+              <tr><td><code>shouldDo(context, snapshot)</code></td><td>Yes</td><td>Evaluated before <code>do()</code>. Return <code>false</code> to mark the step <code>SKIPPED</code> and its undo as <code>N/A</code>.</td></tr>
+              <tr><td><code>do(context, snapshot)</code></td><td>Yes</td><td>Performs the forward action; can read/write shared state on <code>context.data</code>.</td></tr>
+              <tr><td><code>shouldUndo(context, snapshot)</code></td><td>Yes</td><td>Evaluated during rollback for eligible steps. Return <code>false</code> to mark <code>Undo = SKIPPED</code> and skip <code>undo()</code>.</td></tr>
+              <tr><td><code>undo(context, snapshot)</code></td><td>Yes</td><td>Restores previous state using <code>snapshot</code> and <code>context</code>.</td></tr>
             </tbody>
           </table>
 
+          <h2>Scoped <code>WorkflowContext&lt;TData&gt;</code></h2>
+          <p>
+            Every lifecycle method receives <code>context</code> with two fields: mutable shared user bag <code>context.data</code>
+            and a read-only <code>context.workflow</code> view (<code>currentStep</code>, <code>steps</code>, <code>currentPosition</code>,
+            <code>continueOnError</code>, <code>isRollingBack</code>, and optional <code>failure</code>). Executable command methods
+            and <code>CiWorkFlow.run()</code> are never exposed through <code>context.workflow</code>.
+          </p>
+
           <h2>Status Transitions</h2>
-          <h3>Do Status (<code>StepStatus</code>)</h3>
+          <h3>Do Status (<code>DoStatus</code>)</h3>
           <ul>
             <li><code>PENDING</code> — Registered, waiting for execution.</li>
-            <li><code>RUNNING</code> — Currently evaluating <code>shouldDo()</code> or running <code>do()</code>.</li>
+            <li><code>RUNNING</code> — Capturing snapshot, evaluating <code>shouldDo()</code>, or running <code>do()</code>.</li>
             <li><code>SUCCESS</code> — Completed without throwing.</li>
             <li><code>SKIPPED</code> — <code>shouldDo()</code> returned <code>false</code> (excluded from rollback).</li>
-            <li><code>FAILED</code> — Threw an error during execution.</li>
+            <li><code>FAILED</code> — Threw an error during <code>takeSnapshot()</code>, <code>shouldDo()</code>, or <code>do()</code>.</li>
           </ul>
 
           <h3>Undo Status (<code>UndoStatus</code>)</h3>
           <ul>
-            <li><code>-</code> — Reversible step; rollback not triggered.</li>
-            <li><code>N/A</code> — Non-reversible (<code>hasUndo: false</code>) or skipped step.</li>
+            <li><code>-</code> — Rollback not triggered.</li>
+            <li><code>N/A</code> — Step was forward-skipped (<code>DoStatus.SKIPPED</code>).</li>
+            <li><code>SKIPPED</code> — Rollback evaluated <code>shouldUndo()</code> and it returned <code>false</code>.</li>
             <li><code>SHIELDED</code> — Protected from automatic rollback.</li>
             <li><code>RUNNING</code> — Compensating <code>undo()</code> is currently executing.</li>
             <li><code>REVERTED</code> — Rollback succeeded.</li>
-            <li><code>FAILED</code> — Rollback itself threw an error.</li>
+            <li><code>FAILED</code> — <code>shouldUndo()</code> or <code>undo()</code> threw an error.</li>
           </ul>
         `
       },
@@ -1370,7 +1374,7 @@ await workflow.run();`)}
           <h1>Groups &amp; Parallel Forks</h1>
           <p>
             <code>GroupCommand</code> and <code>ParallelGroupCommand</code> let you organize steps into sequential sub-chains
-            or concurrent execution waves. Groups themselves implement <code>ICommand</code>, so they can be nested arbitrarily.
+            or concurrent execution waves. Groups themselves extend <code>Command</code>, so they can be nested arbitrarily.
           </p>
 
           <h2>Parallel Groups with Concurrency Limits</h2>
@@ -1424,8 +1428,8 @@ workflow.registerParallel('Microservices Fork', [authChain, billingChain]);`)}
           <ol>
             <li>If step <em>N</em> fails, forward execution stops immediately.</li>
             <li><code>CiWorkFlow</code> walks backwards from step <em>N</em> down to step <code>1</code>.</li>
-            <li>Top-level steps are reverted if they reached <code>SUCCESS</code> and are not <code>N/A</code>, <code>SHIELDED</code>, or <code>SKIPPED</code>.</li>
-            <li>Inside a <code>GroupCommand</code>, <strong>both <code>SUCCESS</code> and <code>FAILED</code> items</strong> are undone in reverse order so partial side effects of a failed item are also cleaned up.</li>
+            <li>The runner gates out <code>PENDING</code>, <code>SKIPPED</code>, <code>N/A</code>, <code>SHIELDED</code>, and snapshot-failed items.</li>
+            <li>For every remaining <code>SUCCESS</code> or <code>FAILED</code> step (both top-level and inside <code>GroupCommand</code>), the runner evaluates <code>shouldUndo(context, snapshot)</code>—marking <code>UndoStatus.SKIPPED</code> on <code>false</code> or invoking <code>undo(context, snapshot)</code> on <code>true</code>.</li>
             <li>In a parallel fork, all running sibling branches settle before compensation begins.</li>
           </ol>
 
@@ -1491,16 +1495,16 @@ workflow.registerParallel('Microservices Fork', [authChain, billingChain]);`)}
         render: () => `
           <h1>API Reference</h1>
 
-          <h2><code>CiWorkFlow</code></h2>
+          <h2><code>CiWorkFlow&lt;TData&gt;</code></h2>
           <table class="wiki-table">
             <thead><tr><th>Signature</th><th>Description</th></tr></thead>
             <tbody>
-              <tr><td>${inlineTs('new CiWorkFlow(options?: CiWorkFlowOptions)')}</td><td>Creates a workflow runner. <code>options.continueOnError</code> defaults to <code>false</code>.</td></tr>
-              <tr><td>${inlineTs('register(command: ICommand, hasUndo = true)')}</td><td>Appends a top-level step. Returns <code>this</code> for chaining.</td></tr>
+              <tr><td>${inlineTs('new CiWorkFlow(options?: CiWorkFlowOptions<TData>)')}</td><td>Creates a workflow runner with optional <code>continueOnError</code> (default <code>false</code>) and initial <code>data</code>.</td></tr>
+              <tr><td>${inlineTs('register(command: Command<TData, any>)')}</td><td>Appends a top-level <code>Command</code> subclass instance. Returns <code>this</code> for chaining.</td></tr>
               <tr><td>${inlineTs('registerGroup(name, commands, parallel?, maxConcurrency?, continueOnError?)')}</td><td>Appends a <code>GroupCommand</code> and subscribes to child progress updates.</td></tr>
               <tr><td>${inlineTs('registerParallel(name, commands, maxConcurrency?, continueOnError?)')}</td><td>Shorthand for <code>registerGroup(..., true, ...)</code>.</td></tr>
-              <tr><td>${inlineTs('run(): Promise<void>')}</td><td>Executes the workflow forward and triggers rollback on failure unless <code>continueOnError</code> is enabled.</td></tr>
-              <tr><td>${inlineTs('getSteps(): ReadonlyArray<StepRecord>')}</td><td>Returns registered top-level step records and their current statuses.</td></tr>
+              <tr><td>${inlineTs('run(data?: TData): Promise<void>')}</td><td>Executes the workflow forward and triggers rollback on failure unless <code>continueOnError</code> is enabled.</td></tr>
+              <tr><td>${inlineTs('getSteps(): ReadonlyArray<StepRecord<TData>>')}</td><td>Returns registered top-level step records and their current statuses.</td></tr>
               <tr><td>${inlineTs('renderMarkdownTable(): string')}</td><td>Returns the space-padded Markdown table plus any error callouts.</td></tr>
               <tr><td>${inlineTs('renderErrorsMarkdown(): string')}</td><td>Returns <code>&gt; [!CAUTION]</code> blocks for failed leaves.</td></tr>
               <tr><td>${inlineTs('writeStepSummary(): void')}</td><td>Writes <code>renderMarkdownTable()</code> to <code>GITHUB_STEP_SUMMARY</code> if set.</td></tr>
@@ -1508,27 +1512,42 @@ workflow.registerParallel('Microservices Fork', [authChain, billingChain]);`)}
             </tbody>
           </table>
 
+          <h2><code>Command&lt;TData, TSnapshot&gt;</code> &amp; <code>WorkflowContext&lt;TData&gt;</code></h2>
+          ${codeBlock('ts', `export abstract class Command<TData = unknown, TSnapshot = unknown> {
+  abstract readonly name: string;
+  abstract takeSnapshot(context: WorkflowContext<TData>): Promise<TSnapshot> | TSnapshot;
+  abstract shouldDo(context: WorkflowContext<TData>, snapshot: TSnapshot): Promise<boolean> | boolean;
+  abstract do(context: WorkflowContext<TData>, snapshot: TSnapshot): Promise<void> | void;
+  abstract shouldUndo(context: WorkflowContext<TData>, snapshot: TSnapshot): Promise<boolean> | boolean;
+  abstract undo(context: WorkflowContext<TData>, snapshot: TSnapshot): Promise<void> | void;
+}
+
+export interface WorkflowContext<TData = unknown> {
+  data: TData;
+  readonly workflow: ScopedWorkflowView;
+}`)}
+
           <h2><code>GroupCommand</code> &amp; <code>ParallelGroupCommand</code></h2>
-          ${codeBlock('ts', `new GroupCommand(
+          ${codeBlock('ts', `new GroupCommand<TData>(
   name: string,
-  commands: GroupEntry[],
+  commands: GroupEntry<TData>[],
   baseStepNumber?: number | string,
   parallel?: boolean,
   maxConcurrency?: number,
   continueOnError?: boolean
 );
 
-new ParallelGroupCommand(
+new ParallelGroupCommand<TData>(
   name: string,
-  commands: GroupEntry[],
+  commands: GroupEntry<TData>[],
   baseStepNumber?: number | string,
   maxConcurrency?: number,
   continueOnError?: boolean
 );`)}
 
-          <h2><code>IWorkflowBuilder&lt;TContext&gt;</code></h2>
-          ${codeBlock('ts', `export interface IWorkflowBuilder<TContext = unknown> {
-  build(context: TContext): CiWorkFlow;
+          <h2><code>IWorkflowBuilder&lt;TData&gt;</code></h2>
+          ${codeBlock('ts', `export interface IWorkflowBuilder<TData = unknown> {
+  build(data: TData): CiWorkFlow<TData>;
 }`)}
         `
       }
@@ -1546,8 +1565,8 @@ new ParallelGroupCommand(
       const keywords = new Set([
         'import', 'from', 'export', 'const', 'let', 'var', 'function', 'return',
         'async', 'await', 'new', 'if', 'else', 'throw', 'try', 'catch', 'finally',
-        'interface', 'type', 'class', 'extends', 'implements', 'public', 'private',
-        'readonly', 'true', 'false', 'null', 'undefined', 'void', 'unknown', 'boolean', 'string', 'number'
+        'interface', 'type', 'class', 'abstract', 'extends', 'implements', 'public', 'private', 'protected',
+        'readonly', 'true', 'false', 'null', 'undefined', 'void', 'unknown', 'any', 'boolean', 'string', 'number'
       ]);
       const re = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][A-Za-z0-9_$]*\b(?=\s*\??:)|\b[A-Za-z_$][A-Za-z0-9_$]*\b(?=\s*\()|\b[A-Z][A-Za-z0-9_$]*\b|\b[A-Za-z_$][A-Za-z0-9_$]*\b/g;
       let out = '';
@@ -1906,6 +1925,8 @@ new ParallelGroupCommand(
         'Undo: FAILED': 'code-st-failed',
         'Undo = FAILED': 'code-st-failed',
         SKIPPED: 'code-st-skipped',
+        'Undo: SKIPPED': 'code-st-skipped',
+        'Undo = SKIPPED': 'code-st-skipped',
         RUNNING: 'code-st-running',
         PENDING: 'code-st-pending',
         REVERTED: 'code-st-reverted',
@@ -1918,11 +1939,12 @@ new ParallelGroupCommand(
       const kwSet = new Set([
         'true', 'false', 'this',
         'continueOnError: true', 'continueOnError: false',
-        '{ continueOnError: true }', 'hasUndo: false',
+        '{ continueOnError: true }',
         'if: failure()', 'if:', 'needs:', 'strategy.matrix'
       ]);
       const propSet = new Set([
-        'name', 'parameters', 'state', 'this.state', 'hasUndo',
+        'name', 'context', 'snapshot', 'data', 'context.data', 'workflow', 'context.workflow',
+        'currentStep', 'steps', 'currentPosition', 'isRollingBack', 'failure',
         'label', 'subStep', 'maxConcurrency', 'continueOnError',
         'options.continueOnError', '$GITHUB_STEP_SUMMARY',
         'process.env.GITHUB_STEP_SUMMARY', 'GITHUB_STEP_SUMMARY',
@@ -1930,7 +1952,8 @@ new ParallelGroupCommand(
       ]);
       const typeSet = new Set([
         'CiWorkFlow', 'GroupCommand', 'ParallelGroupCommand',
-        'ICommand', 'GroupEntryOptions', 'StepStatus', 'UndoStatus'
+        'Command', 'WorkflowContext', 'ScopedWorkflowView', 'StepView',
+        'GroupEntryOptions', 'DoStatus', 'UndoStatus', 'StepRecord'
       ]);
 
       document.querySelectorAll('#article code').forEach((el) => {
@@ -1944,7 +1967,7 @@ new ParallelGroupCommand(
           el.classList.add('code-kw');
         } else if (propSet.has(text)) {
           el.classList.add('code-prop');
-        } else if (typeSet.has(text) || /^ICommand<.+>$/.test(text)) {
+        } else if (typeSet.has(text) || /^(?:Command|WorkflowContext|CiWorkFlow|DoStatus|UndoStatus)(?:<.+>|\..+)?$/.test(text)) {
           el.classList.add('code-type');
         } else if (/^[A-Za-z_$][A-Za-z0-9_$.]*\([^)]*\)$/.test(text)) {
           el.classList.add('code-fn');
@@ -1979,25 +2002,25 @@ new ParallelGroupCommand(
       happy: {
         continueOnError: false,
         steps: [
-          { type: 'step', name: 'Preflight Environment Check', hasUndo: false, behavior: 'ok', durationMs: 260 },
-          { type: 'step', name: 'Warm Dependency Cache', hasUndo: true, behavior: 'skip', durationMs: 220 },
-          { type: 'step', name: 'Build Service Bundle', hasUndo: true, behavior: 'ok', durationMs: 280 },
-          { type: 'step', name: 'Promote Release v1.4.0', hasUndo: true, behavior: 'ok', durationMs: 280 }
+          { type: 'step', name: 'Preflight Environment Check', reversible: false, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Warm Dependency Cache', reversible: true, behavior: 'skip', durationMs: 220 },
+          { type: 'step', name: 'Build Service Bundle', reversible: true, behavior: 'ok', durationMs: 280 },
+          { type: 'step', name: 'Promote Release v1.4.0', reversible: true, behavior: 'ok', durationMs: 280 }
         ]
       },
       rollback: {
         continueOnError: false,
         steps: [
-          { type: 'step', name: 'Preflight Check', hasUndo: false, behavior: 'ok', durationMs: 240 },
-          { type: 'step', name: 'Enable Maintenance Shield', hasUndo: true, behavior: 'ok', durationMs: 260 },
-          { type: 'step', name: 'Provision Preview Environment', hasUndo: true, behavior: 'ok', durationMs: 280 },
-          { type: 'step', name: 'Run Smoke Tests', hasUndo: true, behavior: 'fail', error: 'Healthcheck returned HTTP 503', durationMs: 280 }
+          { type: 'step', name: 'Preflight Check', reversible: false, behavior: 'ok', durationMs: 240 },
+          { type: 'step', name: 'Enable Maintenance Shield', reversible: true, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Provision Preview Environment', reversible: true, behavior: 'ok', durationMs: 280 },
+          { type: 'step', name: 'Run Smoke Tests', reversible: false, behavior: 'fail', error: 'Healthcheck returned HTTP 503', durationMs: 280 }
         ]
       },
       fanout: {
         continueOnError: false,
         steps: [
-          { type: 'step', name: 'Enable Maintenance Shield', hasUndo: true, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Enable Maintenance Shield', reversible: true, behavior: 'ok', durationMs: 260 },
           {
             type: 'group',
             name: 'Microservice Rollout Fork',
@@ -2009,8 +2032,8 @@ new ParallelGroupCommand(
                 parallel: false,
                 label: 'auth',
                 children: [
-                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 320 },
-                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 280 }
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', reversible: true, behavior: 'ok', durationMs: 320 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', reversible: true, behavior: 'ok', durationMs: 280 }
                 ]
               },
               {
@@ -2019,19 +2042,19 @@ new ParallelGroupCommand(
                 parallel: false,
                 label: 'billing',
                 children: [
-                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 360 },
-                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 340 }
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', reversible: true, behavior: 'ok', durationMs: 360 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', reversible: true, behavior: 'ok', durationMs: 340 }
                 ]
               }
             ]
           },
-          { type: 'step', name: 'Switch Traffic & Finalize', hasUndo: true, behavior: 'ok', durationMs: 280 }
+          { type: 'step', name: 'Switch Traffic & Finalize', reversible: true, behavior: 'ok', durationMs: 280 }
         ]
       },
       fanoutRollback: {
         continueOnError: false,
         steps: [
-          { type: 'step', name: 'Enable Maintenance Shield', hasUndo: true, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Enable Maintenance Shield', reversible: true, behavior: 'ok', durationMs: 260 },
           {
             type: 'group',
             name: 'Microservice Rollout Fork',
@@ -2043,8 +2066,8 @@ new ParallelGroupCommand(
                 parallel: false,
                 label: 'auth',
                 children: [
-                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 260 },
-                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 440 }
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', reversible: true, behavior: 'ok', durationMs: 260 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', reversible: true, behavior: 'ok', durationMs: 440 }
                 ]
               },
               {
@@ -2053,8 +2076,8 @@ new ParallelGroupCommand(
                 parallel: false,
                 label: 'billing',
                 children: [
-                  { type: 'step', name: 'Provision Database', subStep: '2.1', hasUndo: true, behavior: 'ok', durationMs: 240 },
-                  { type: 'step', name: 'Run Migrations', subStep: '2.2', hasUndo: true, behavior: 'ok', durationMs: 260 }
+                  { type: 'step', name: 'Provision Database', subStep: '2.1', reversible: true, behavior: 'ok', durationMs: 240 },
+                  { type: 'step', name: 'Run Migrations', subStep: '2.2', reversible: true, behavior: 'ok', durationMs: 260 }
                 ]
               }
             ]
@@ -2062,7 +2085,7 @@ new ParallelGroupCommand(
           {
             type: 'step',
             name: 'Switch Traffic & Finalize',
-            hasUndo: true,
+            reversible: false,
             behavior: 'fail',
             error: 'Traffic switch health probe failed (503)',
             durationMs: 280
@@ -2072,27 +2095,27 @@ new ParallelGroupCommand(
       continueOnError: {
         continueOnError: true,
         steps: [
-          { type: 'step', name: 'Drain Traffic from Edge', hasUndo: false, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Drain Traffic from Edge', reversible: false, behavior: 'ok', durationMs: 260 },
           {
             type: 'step',
             name: 'Delete Preview Container',
-            hasUndo: true,
+            reversible: false,
             behavior: 'fail',
             error: 'Preview container already terminated (404)',
             durationMs: 280
           },
-          { type: 'step', name: 'Delete Preview DNS Record', hasUndo: true, behavior: 'ok', durationMs: 280 },
-          { type: 'step', name: 'Purge Edge Cache', hasUndo: false, behavior: 'ok', durationMs: 260 }
+          { type: 'step', name: 'Delete Preview DNS Record', reversible: true, behavior: 'ok', durationMs: 280 },
+          { type: 'step', name: 'Purge Edge Cache', reversible: false, behavior: 'ok', durationMs: 260 }
         ]
       },
       rollbackFail: {
         continueOnError: false,
         steps: [
-          { type: 'step', name: 'Allocate Static IP', hasUndo: true, behavior: 'ok', durationMs: 260 },
+          { type: 'step', name: 'Allocate Static IP', reversible: true, behavior: 'ok', durationMs: 260 },
           {
             type: 'step',
             name: 'Create Cloud Database',
-            hasUndo: true,
+            reversible: true,
             behavior: 'undoFail',
             undoError: 'Drop database refused (active lease)',
             durationMs: 280
@@ -2100,7 +2123,7 @@ new ParallelGroupCommand(
           {
             type: 'step',
             name: 'Deploy Edge Worker',
-            hasUndo: true,
+            reversible: false,
             behavior: 'fail',
             error: 'Worker bundle exceeded size limit',
             durationMs: 280
@@ -2131,25 +2154,24 @@ new ParallelGroupCommand(
           name: node.name,
           parallel: Boolean(node.parallel),
           continueOnError: Boolean(node.continueOnError),
-          hasUndo: node.hasUndo ?? true,
           doStatus: 'PENDING',
-          undoStatus: (node.hasUndo ?? true) ? '-' : 'N/A',
+          undoStatus: '-',
           children
         };
       }
 
-      const hasUndo = node.hasUndo ?? true;
       return {
         type: 'step',
         step: displayStep ?? positionalStep,
         name: label ? `[${label}] ${node.name}` : node.name,
-        hasUndo,
+        reversible: node.reversible ?? true,
+        hasSnapshot: false,
         behavior: node.behavior || 'ok',
         error: node.error || null,
         undoError: node.undoError || null,
         durationMs: node.durationMs || 280,
         doStatus: 'PENDING',
-        undoStatus: hasUndo ? '-' : 'N/A',
+        undoStatus: '-',
         caughtError: null
       };
     }
@@ -2169,17 +2191,22 @@ new ParallelGroupCommand(
       if (node.type === 'group') {
         return node.children.some((c) => hasCompensableWork(c));
       }
-      return node.doStatus === 'SUCCESS' || node.doStatus === 'FAILED';
+      return node.hasSnapshot && (node.doStatus === 'SUCCESS' || node.doStatus === 'FAILED');
     }
 
-    function groupItemRequiresUndo(node) {
-      if (!node.hasUndo || node.undoStatus === 'N/A' || node.undoStatus === 'SHIELDED') {
+    function isRollbackEligible(node) {
+      if (
+        node.doStatus === 'PENDING' ||
+        node.doStatus === 'SKIPPED' ||
+        node.undoStatus === 'N/A' ||
+        node.undoStatus === 'SHIELDED'
+      ) {
         return false;
       }
       if (node.type === 'group') {
         return hasCompensableWork(node);
       }
-      return node.doStatus === 'SUCCESS' || node.doStatus === 'FAILED';
+      return node.hasSnapshot && (node.doStatus === 'SUCCESS' || node.doStatus === 'FAILED');
     }
 
     function initSimulator(scenarioId) {
@@ -2248,6 +2275,7 @@ new ParallelGroupCommand(
         renderSim();
         await sleep(leaf.durationMs);
         if (myId !== simRunId) return;
+        leaf.hasSnapshot = true;
 
         if (leaf.behavior === 'skip') {
           leaf.doStatus = 'SKIPPED';
@@ -2327,7 +2355,13 @@ new ParallelGroupCommand(
           for (let i = node.children.length - 1; i >= 0; i--) {
             if (myId !== simRunId) return false;
             const child = node.children[i];
-            if (!groupItemRequiresUndo(child)) continue;
+            if (!isRollbackEligible(child)) continue;
+            if (child.type === 'step' && !child.reversible) {
+              child.undoStatus = 'SKIPPED';
+              simLogs.push({ color: 'var(--purple)', text: `[SKIP] Step ${child.step} (${child.name}) -> shouldUndo() returned false` });
+              renderSim();
+              continue;
+            }
             child.undoStatus = 'RUNNING';
             renderSim();
             const failed = await executeNodeUndo(child, myId);
@@ -2341,6 +2375,13 @@ new ParallelGroupCommand(
           }
           node.undoStatus = hadUndoFailure ? 'FAILED' : 'REVERTED';
           return hadUndoFailure;
+        }
+
+        if (!node.reversible) {
+          node.undoStatus = 'SKIPPED';
+          simLogs.push({ color: 'var(--purple)', text: `[SKIP] Step ${node.step} (${node.name}) -> shouldUndo() returned false` });
+          renderSim();
+          return false;
         }
 
         node.undoStatus = 'RUNNING';
@@ -2405,11 +2446,13 @@ new ParallelGroupCommand(
           for (let i = failedTopIdx; i >= 0; i--) {
             if (myId !== simRunId) return;
             const topNode = simTree[i];
-            const needsUndo = topNode.type === 'group'
-              ? hasCompensableWork(topNode)
-              : topNode.doStatus === 'SUCCESS';
-
-            if (topNode.undoStatus !== 'N/A' && topNode.undoStatus !== 'SHIELDED' && topNode.doStatus !== 'SKIPPED' && needsUndo) {
+            if (isRollbackEligible(topNode)) {
+              if (topNode.type === 'step' && !topNode.reversible) {
+                topNode.undoStatus = 'SKIPPED';
+                simLogs.push({ color: 'var(--purple)', text: `[SKIP] Step ${topNode.step} (${topNode.name}) -> shouldUndo() returned false` });
+                renderSim();
+                continue;
+              }
               topNode.undoStatus = 'RUNNING';
               renderSim();
               const failed = await executeNodeUndo(topNode, myId);

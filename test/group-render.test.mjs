@@ -1,25 +1,44 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import { Command } from '../src/ICommand.ts';
 import { CiWorkFlow } from '../src/ci-workflow.ts';
 import { GroupCommand } from '../src/GroupCommand.ts';
 
-/**
- * Builds a command that appends `<name>:do` / `<name>:undo` to `log`.
- * When `failWith` is set, do() throws after recording the attempt.
- */
-const command = (name, log, failWith) => ({
-  name,
-  shouldDo: () => true,
-  do: async () => {
-    log.push(`${name}:do`);
-    if (failWith) {
-      throw new Error(failWith);
+class LogCommand extends Command {
+  constructor(name, log, options = {}) {
+    super();
+    this.name = name;
+    this.log = log;
+    this.failWith = options.failWith;
+    this.reversible = options.reversible ?? true;
+  }
+
+  takeSnapshot() {
+    return { reversible: this.reversible };
+  }
+
+  shouldDo() {
+    return true;
+  }
+
+  async do() {
+    this.log.push(`${this.name}:do`);
+    if (this.failWith) {
+      throw new Error(this.failWith);
     }
-  },
-  undo: async () => {
-    log.push(`${name}:undo`);
-  },
-});
+  }
+
+  shouldUndo(_context, snapshot) {
+    return snapshot.reversible;
+  }
+
+  async undo() {
+    this.log.push(`${this.name}:undo`);
+  }
+}
+
+const command = (name, log, failWith, reversible = true) =>
+  new LogCommand(name, log, { failWith, reversible });
 
 /** Runs `fn` with console output suppressed so the test log stays readable. */
 const quietly = async (fn) => {
@@ -49,7 +68,7 @@ const rowCells = (table, name) => {
  */
 const buildFailingForkWorkflow = (log) => {
   const workflow = new CiWorkFlow();
-  workflow.register(command('Step 1 - Preflight', log), false);
+  workflow.register(command('Step 1 - Preflight', log, undefined, false));
   workflow.registerParallel('Fork', [
     {
       command: new GroupCommand('auth chain', [
@@ -86,6 +105,8 @@ test('CiWorkFlow render: nested branch chains render module-labelled rows with i
   assert.deepEqual(rowCells(table, '[ticket] Ticket Database Provisioning').slice(2), ['SUCCESS', 'REVERTED']);
   assert.deepEqual(rowCells(table, '[auth] Database Migrations Update').slice(2), ['SUCCESS', 'REVERTED']);
   assert.deepEqual(rowCells(table, '[auth] Database Provisioning (if not exist)').slice(2), ['SUCCESS', 'REVERTED']);
+  // Top-level step 1 evaluated shouldUndo() -> false -> SKIPPED.
+  assert.deepEqual(rowCells(table, 'Step 1 - Preflight').slice(2), ['SUCCESS', 'SKIPPED']);
 
   // Branches run concurrently, so only per-chain ordering is asserted: forward order within
   // each chain, then reverse-order compensation of each chain after the fork settled.
@@ -119,7 +140,7 @@ test('CiWorkFlow render: a nested failed child error appears in failure callouts
 test('CiWorkFlow render: flat group and plain step keep the existing table format', async () => {
   const log = [];
   const workflow = new CiWorkFlow();
-  workflow.register(command('Step 1 - Preflight', log), false);
+  workflow.register(command('Step 1 - Preflight', log, undefined, false));
   workflow.registerGroup('Flat', [command('Flat A', log), command('Flat B', log)]);
 
   await quietly(() => workflow.run());
@@ -135,7 +156,7 @@ test('CiWorkFlow render: flat group and plain step keep the existing table forma
   assert.ok(table.startsWith('### Deployment Workflow Status Table\n\n| Step '), table);
   assert.equal(lines[2], `| ${'Step'.padEnd(4)} | ${'Name'.padEnd(maxName)} | ${'Do'.padEnd(7)} | ${'Undo'.padEnd(8)} |`);
   assert.equal(lines[3], `| :${'-'.repeat(3)} | :${'-'.repeat(maxName - 1)} | :${'-'.repeat(6)} | :${'-'.repeat(7)} |`);
-  assert.equal(lines[4], row('1', 'Step 1 - Preflight', 'SUCCESS', 'N/A'));
+  assert.equal(lines[4], row('1', 'Step 1 - Preflight', 'SUCCESS', '-'));
   assert.equal(lines[5], row('2.1', 'Flat A', 'SUCCESS', '-'));
   assert.equal(lines[6], row('2.2', 'Flat B', 'SUCCESS', '-'));
 
@@ -146,7 +167,7 @@ test('CiWorkFlow render: flat group and plain step keep the existing table forma
 test('CiWorkFlow render: explicit subStep labels override positional numbers in the table and failure callouts', async () => {
   const log = [];
   const workflow = new CiWorkFlow();
-  workflow.register(command('Step 1 - Preflight', log), false);
+  workflow.register(command('Step 1 - Preflight', log, undefined, false));
   workflow.registerGroup('Slice', [
     {
       command: new GroupCommand('ticket chain', [
@@ -209,7 +230,7 @@ test('CiWorkFlow render: descendants inherit the nearest ancestor explicit step 
 test('CiWorkFlow render: rows without explicit labels keep positional numbers', async () => {
   const log = [];
   const workflow = new CiWorkFlow();
-  workflow.register(command('Step 1 - Preflight', log), false);
+  workflow.register(command('Step 1 - Preflight', log, undefined, false));
   workflow.registerParallel('Fork', [
     {
       command: new GroupCommand('auth chain', [

@@ -107,7 +107,7 @@ test('PublishWorkflowBuilder skips version sync when matching and publishes via 
     assert.match(table, /\|\s*1\.2\s*\|\s*\[prep\] Sync Package Version from Tag\s*\|\s*SKIPPED\s*\|\s*N\/A\s*\|/);
     assert.match(table, /\|\s*3\.1\s*\|\s*\[auth\] Configure npm Token Auth\s*\|\s*SKIPPED\s*\|\s*N\/A\s*\|/);
     assert.match(table, /\|\s*3\.2\s*\|\s*\[publish\] Publish to npm \(Token \+ Provenance\)\s*\|\s*SKIPPED\s*\|\s*N\/A\s*\|/);
-    assert.match(table, /\|\s*3\.3\s*\|\s*\[publish\] Publish to npm \(OIDC Trusted Publishing\)\s*\|\s*SUCCESS\s*\|\s*N\/A\s*\|/);
+    assert.match(table, /\|\s*3\.3\s*\|\s*\[publish\] Publish to npm \(OIDC Trusted Publishing\)\s*\|\s*SUCCESS\s*\|\s*-\s*\|/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -232,7 +232,7 @@ test('PublishWorkflowBuilder reverts version manifests, dist, tarball, and npmrc
     assert.match(table, /\|\s*2\.2\s*\|\s*\[build\] Build Package \(dist\)\s*\|\s*SUCCESS\s*\|\s*REVERTED\s*\|/);
     assert.match(table, /\|\s*2\.4\s*\|\s*\[pack\] Pack Package Tarball\s*\|\s*SUCCESS\s*\|\s*REVERTED\s*\|/);
     assert.match(table, /\|\s*3\.1\s*\|\s*\[auth\] Configure npm Token Auth\s*\|\s*SUCCESS\s*\|\s*REVERTED\s*\|/);
-    assert.match(table, /\|\s*3\.2\s*\|\s*\[publish\] Publish to npm \(Token \+ Provenance\)\s*\|\s*FAILED\s*\|\s*N\/A\s*\|/);
+    assert.match(table, /\|\s*3\.2\s*\|\s*\[publish\] Publish to npm \(Token \+ Provenance\)\s*\|\s*FAILED\s*\|\s*SKIPPED\s*\|/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

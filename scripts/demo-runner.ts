@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CiWorkFlow, GroupCommand } from '../src/index.ts';
-import type { ICommand } from '../src/index.ts';
+import * as path from 'node:path';
+import { CiWorkFlow, Command, GroupCommand } from '../src/index.ts';
+import type { WorkflowContext } from '../src/index.ts';
 
 export type WikiExampleId =
   | 'happy'
@@ -24,64 +24,118 @@ interface DemoDefinition {
 const delay = (ms: number) =>
   ms > 0 ? new Promise<void>((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 
+interface DemoStepSnapshot {
+  hadSideEffect: boolean;
+}
+
+class DemoStepCommand extends Command<unknown, DemoStepSnapshot> {
+  public readonly name: string;
+  private readonly delayMs: number;
+  private readonly shouldDoValue: boolean;
+  private readonly reversible: boolean;
+  private readonly failDo?: string;
+  private readonly failUndo?: string;
+
+  constructor(
+    name: string,
+    options: {
+      delayMs: number;
+      shouldDo?: boolean;
+      reversible?: boolean;
+      failDo?: string;
+      failUndo?: string;
+    }
+  ) {
+    super();
+    this.name = name;
+    this.delayMs = options.delayMs;
+    this.shouldDoValue = options.shouldDo ?? true;
+    this.reversible = options.reversible ?? true;
+    this.failDo = options.failDo;
+    this.failUndo = options.failUndo;
+  }
+
+  public takeSnapshot(_context: WorkflowContext<unknown>): DemoStepSnapshot {
+    return { hadSideEffect: false };
+  }
+
+  public shouldDo(_context: WorkflowContext<unknown>, _snapshot: DemoStepSnapshot): boolean {
+    return this.shouldDoValue;
+  }
+
+  public async do(
+    _context: WorkflowContext<unknown>,
+    snapshot: DemoStepSnapshot
+  ): Promise<void> {
+    await delay(this.delayMs);
+    if (this.failDo) {
+      throw new Error(this.failDo);
+    }
+    snapshot.hadSideEffect = true;
+    console.log(`[Do] Completed: ${this.name}`);
+  }
+
+  public shouldUndo(
+    _context: WorkflowContext<unknown>,
+    snapshot: DemoStepSnapshot
+  ): boolean {
+    return this.reversible && snapshot.hadSideEffect;
+  }
+
+  public async undo(
+    _context: WorkflowContext<unknown>,
+    _snapshot: DemoStepSnapshot
+  ): Promise<void> {
+    await delay(Math.max(20, Math.floor(this.delayMs / 2)));
+    if (this.failUndo) {
+      throw new Error(this.failUndo);
+    }
+    console.log(`[Undo] Reverted: ${this.name}`);
+  }
+}
+
 function makeStep(
   name: string,
   options: {
     delayMs: number;
     shouldDo?: boolean;
+    reversible?: boolean;
     failDo?: string;
     failUndo?: string;
   }
-): ICommand {
-  return {
-    name,
-    shouldDo: () => options.shouldDo ?? true,
-    do: async () => {
-      await delay(options.delayMs);
-      if (options.failDo) {
-        throw new Error(options.failDo);
-      }
-      console.log(`[Do] Completed: ${name}`);
-    },
-    undo: async () => {
-      await delay(Math.max(20, Math.floor(options.delayMs / 2)));
-      if (options.failUndo) {
-        throw new Error(options.failUndo);
-      }
-      console.log(`[Undo] Reverted: ${name}`);
-    },
-  };
+): DemoStepCommand {
+  return new DemoStepCommand(name, options);
 }
 
 export const WIKI_DEMOS: Record<WikiExampleId, DemoDefinition> = {
   happy: {
     id: 'happy',
     title: '1. Happy Example',
-    description: 'Sequential steps with shouldDo() skipping and hasUndo: false (N/A) completing cleanly.',
+    description: 'Sequential steps with shouldDo() skipping and non-reversible steps completing cleanly.',
     createWorkflow: (delayMs) => {
       const workflow = new CiWorkFlow();
-      workflow.register(makeStep('Preflight Environment Check', { delayMs }), false);
-      workflow.register(makeStep('Warm Dependency Cache', { delayMs, shouldDo: false }), true);
-      workflow.register(makeStep('Build Service Bundle', { delayMs }), true);
-      workflow.register(makeStep('Promote Release v1.4.0', { delayMs }), true);
+      workflow.register(makeStep('Preflight Environment Check', { delayMs, reversible: false }));
+      workflow.register(makeStep('Warm Dependency Cache', { delayMs, shouldDo: false }));
+      workflow.register(makeStep('Build Service Bundle', { delayMs }));
+      workflow.register(makeStep('Promote Release v1.4.0', { delayMs }));
       return workflow;
     },
   },
   rollback: {
     id: 'rollback',
     title: '2. Rollback Example',
-    description: 'Sequential failure at Step 4 triggers reverse-order undo() for completed Steps 3 and 2.',
+    description: 'Sequential failure at Step 4 triggers reverse-order shouldUndo()/undo() for completed Steps 3 and 2.',
     createWorkflow: (delayMs) => {
       const workflow = new CiWorkFlow();
-      workflow.register(makeStep('Preflight Check', { delayMs }), false);
-      workflow.register(makeStep('Enable Maintenance Shield', { delayMs }), true);
-      workflow.register(makeStep('Provision Preview Environment', { delayMs }), true);
+      workflow.register(makeStep('Preflight Check', { delayMs, reversible: false }));
+      workflow.register(makeStep('Enable Maintenance Shield', { delayMs }));
+      workflow.register(makeStep('Provision Preview Environment', { delayMs }));
       workflow.register(
         makeStep('Run Smoke Tests', {
           delayMs,
+          reversible: false,
           failDo: 'Healthcheck returned HTTP 503',
-        }),
-        true
+        })
       );
       return workflow;
     },
@@ -92,7 +146,7 @@ export const WIKI_DEMOS: Record<WikiExampleId, DemoDefinition> = {
     description: 'Concurrent 1 -> (2.1->2.2, 2.1->2.2) -> 3 fork waiting for both branches before Step 3.',
     createWorkflow: (delayMs) => {
       const workflow = new CiWorkFlow();
-      workflow.register(makeStep('Enable Maintenance Shield', { delayMs }), true);
+      workflow.register(makeStep('Enable Maintenance Shield', { delayMs }));
 
       const authChain = new GroupCommand('auth-chain', [
         { command: makeStep('Provision Database', { delayMs }), label: 'auth', subStep: '2.1' },
@@ -105,7 +159,7 @@ export const WIKI_DEMOS: Record<WikiExampleId, DemoDefinition> = {
       ]);
 
       workflow.registerParallel('Microservice Rollout Fork', [authChain, billingChain]);
-      workflow.register(makeStep('Switch Traffic & Finalize', { delayMs }), true);
+      workflow.register(makeStep('Switch Traffic & Finalize', { delayMs }));
       return workflow;
     },
   },
@@ -115,7 +169,7 @@ export const WIKI_DEMOS: Record<WikiExampleId, DemoDefinition> = {
     description: 'Step 3 failure after parallel fork triggers reverse-order rollback of both branches + Step 1.',
     createWorkflow: (delayMs) => {
       const workflow = new CiWorkFlow();
-      workflow.register(makeStep('Enable Maintenance Shield', { delayMs }), true);
+      workflow.register(makeStep('Enable Maintenance Shield', { delayMs }));
 
       const authChain = new GroupCommand('auth-chain', [
         { command: makeStep('Provision Database', { delayMs }), label: 'auth', subStep: '2.1' },
@@ -131,9 +185,9 @@ export const WIKI_DEMOS: Record<WikiExampleId, DemoDefinition> = {
       workflow.register(
         makeStep('Switch Traffic & Finalize', {
           delayMs,
+          reversible: false,
           failDo: 'Traffic switch health probe failed (503)',
-        }),
-        true
+        })
       );
       return workflow;
     },
@@ -144,16 +198,15 @@ export const WIKI_DEMOS: Record<WikiExampleId, DemoDefinition> = {
     description: 'continueOnError: true runs every remaining step forward without triggering rollback.',
     createWorkflow: (delayMs) => {
       const workflow = new CiWorkFlow({ continueOnError: true });
-      workflow.register(makeStep('Drain Traffic from Edge', { delayMs }), false);
+      workflow.register(makeStep('Drain Traffic from Edge', { delayMs, reversible: false }));
       workflow.register(
         makeStep('Delete Preview Container', {
           delayMs,
           failDo: 'Preview container already terminated (404)',
-        }),
-        true
+        })
       );
-      workflow.register(makeStep('Delete Preview DNS Record', { delayMs }), true);
-      workflow.register(makeStep('Purge Edge Cache', { delayMs }), false);
+      workflow.register(makeStep('Delete Preview DNS Record', { delayMs }));
+      workflow.register(makeStep('Purge Edge Cache', { delayMs, reversible: false }));
       return workflow;
     },
   },
@@ -163,20 +216,19 @@ export const WIKI_DEMOS: Record<WikiExampleId, DemoDefinition> = {
     description: 'Best-effort compensation continues rolling back earlier steps even when an undo() fails.',
     createWorkflow: (delayMs) => {
       const workflow = new CiWorkFlow();
-      workflow.register(makeStep('Allocate Static IP', { delayMs }), true);
+      workflow.register(makeStep('Allocate Static IP', { delayMs }));
       workflow.register(
         makeStep('Create Cloud Database', {
           delayMs,
           failUndo: 'Drop database refused (active lease)',
-        }),
-        true
+        })
       );
       workflow.register(
         makeStep('Deploy Edge Worker', {
           delayMs,
+          reversible: false,
           failDo: 'Worker bundle exceeded size limit',
-        }),
-        true
+        })
       );
       return workflow;
     },

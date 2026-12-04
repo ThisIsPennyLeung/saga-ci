@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CiWorkFlow } from '../src/index.ts';
-import type { ICommand } from '../src/index.ts';
+import { CiWorkFlow, Command, DoStatus } from '../src/index.ts';
+import type { WorkflowContext } from '../src/index.ts';
 import {
   createBuildDistCommand,
   createCommandStep,
@@ -29,55 +29,83 @@ function verifyWikiDocs(): void {
 
 export const STAGE_PAGES_STEP_NAME = 'Stage Pages Site (docs -> _site)';
 
-function createStagePagesSiteCommand(): ICommand {
-  return {
-    name: STAGE_PAGES_STEP_NAME,
-    shouldDo: () => process.env.GITHUB_REF === 'refs/heads/main',
-    do: () => {
-      fs.rmSync('_site', { recursive: true, force: true });
-      fs.cpSync('docs', '_site', { recursive: true });
-      console.log('Staged docs/ to _site/');
-    },
-    undo: () => {
-      fs.rmSync('_site', { recursive: true, force: true });
-      console.log('[Rollback] Cleaned _site/ output');
-    },
-  };
+class VerifyWikiDocsCommand extends Command<unknown, void> {
+  public readonly name = 'Verify Wiki Docs';
+
+  public takeSnapshot(_context: WorkflowContext<unknown>): void {
+    return undefined;
+  }
+
+  public shouldDo(_context: WorkflowContext<unknown>, _snapshot: void): boolean {
+    return true;
+  }
+
+  public do(_context: WorkflowContext<unknown>, _snapshot: void): void {
+    verifyWikiDocs();
+  }
+
+  public shouldUndo(_context: WorkflowContext<unknown>, _snapshot: void): boolean {
+    return false;
+  }
+
+  public undo(_context: WorkflowContext<unknown>, _snapshot: void): void {}
+}
+
+class StagePagesSiteCommand extends Command<unknown, { hadSiteBefore: boolean }> {
+  public readonly name = STAGE_PAGES_STEP_NAME;
+
+  public takeSnapshot(_context: WorkflowContext<unknown>): { hadSiteBefore: boolean } {
+    return { hadSiteBefore: fs.existsSync('_site') };
+  }
+
+  public shouldDo(
+    _context: WorkflowContext<unknown>,
+    _snapshot: { hadSiteBefore: boolean }
+  ): boolean {
+    return process.env.GITHUB_REF === 'refs/heads/main';
+  }
+
+  public do(_context: WorkflowContext<unknown>, _snapshot: { hadSiteBefore: boolean }): void {
+    fs.rmSync('_site', { recursive: true, force: true });
+    fs.cpSync('docs', '_site', { recursive: true });
+    console.log('Staged docs/ to _site/');
+  }
+
+  public shouldUndo(
+    _context: WorkflowContext<unknown>,
+    _snapshot: { hadSiteBefore: boolean }
+  ): boolean {
+    return fs.existsSync('_site');
+  }
+
+  public undo(_context: WorkflowContext<unknown>, _snapshot: { hadSiteBefore: boolean }): void {
+    fs.rmSync('_site', { recursive: true, force: true });
+    console.log('[Rollback] Cleaned _site/ output');
+  }
 }
 
 export function buildCiWorkflow(): CiWorkFlow {
   const workflow = new CiWorkFlow();
 
-  workflow.register(
-    createCommandStep('Typecheck (tsc)', 'npm', ['run', 'typecheck']),
-    false
-  );
+  workflow.register(createCommandStep('Typecheck (tsc)', 'npm', ['run', 'typecheck']));
 
-  workflow.register(createBuildDistCommand(), true);
+  workflow.register(createBuildDistCommand());
 
   workflow.registerParallel(
     'Parallel Verification Suite',
     [
       ...createVerificationParallelEntries(),
       {
-        command: {
-          name: 'Verify Wiki Docs',
-          shouldDo: () => true,
-          do: verifyWikiDocs,
-          undo: () => {},
-        },
+        command: new VerifyWikiDocsCommand(),
         label: 'docs',
       },
     ],
     4
   );
 
-  workflow.register(
-    createCommandStep('Verify npm Pack Contents', 'npm', ['pack', '--dry-run']),
-    false
-  );
+  workflow.register(createCommandStep('Verify npm Pack Contents', 'npm', ['pack', '--dry-run']));
 
-  workflow.register(createStagePagesSiteCommand(), true);
+  workflow.register(new StagePagesSiteCommand());
 
   return workflow;
 }
@@ -90,7 +118,7 @@ export function writeDeployOutput(
   const stageStep = workflow
     .getSteps()
     .find((step) => step.command.name === STAGE_PAGES_STEP_NAME);
-  const shouldDeploy = succeeded && stageStep?.doStatus === 'SUCCESS';
+  const shouldDeploy = succeeded && stageStep?.doStatus === DoStatus.SUCCESS;
   if (outputPath) {
     fs.appendFileSync(outputPath, `deploy_pages=${shouldDeploy ? 'true' : 'false'}\n`, 'utf-8');
   }

@@ -1,26 +1,93 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import { Command, DoStatus } from '../src/ICommand.ts';
 import { GroupCommand, ParallelGroupCommand } from '../src/GroupCommand.ts';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Builds a command that records start and end events in `log` and waits `ms` in do().
- * When `failWith` is set, do() throws after its delay.
- */
-const timedCommand = (name, ms, log, failWith) => ({
-  name,
-  shouldDo: () => true,
-  do: async () => {
-    log.push(`${name}:start`);
-    await delay(ms);
-    if (failWith) {
-      log.push(`${name}:fail`);
-      throw new Error(failWith);
+class TimedCommand extends Command {
+  constructor(name, ms, log, failWith) {
+    super();
+    this.name = name;
+    this.ms = ms;
+    this.log = log;
+    this.failWith = failWith;
+  }
+
+  takeSnapshot() {
+    return { started: false };
+  }
+
+  shouldDo() {
+    return true;
+  }
+
+  async do(_context, snapshot) {
+    snapshot.started = true;
+    this.log.push(`${this.name}:start`);
+    await delay(this.ms);
+    if (this.failWith) {
+      this.log.push(`${this.name}:fail`);
+      throw new Error(this.failWith);
     }
-    log.push(`${name}:end`);
-  },
-  undo: async () => {},
+    this.log.push(`${this.name}:end`);
+  }
+
+  shouldUndo(_context, snapshot) {
+    return Boolean(snapshot?.started);
+  }
+
+  async undo() {}
+}
+
+class RecordCommand extends Command {
+  constructor(name, order, failWith) {
+    super();
+    this.name = name;
+    this.order = order;
+    this.failWith = failWith;
+  }
+
+  takeSnapshot() {
+    return undefined;
+  }
+
+  shouldDo() {
+    return true;
+  }
+
+  async do() {
+    this.order.push(this.name);
+    if (this.failWith) {
+      throw new Error(this.failWith);
+    }
+  }
+
+  shouldUndo() {
+    return false;
+  }
+
+  async undo() {}
+}
+
+const timedCommand = (name, ms, log, failWith) => new TimedCommand(name, ms, log, failWith);
+const recordCommand = (name, order, failWith) => new RecordCommand(name, order, failWith);
+
+test('GroupCommand: rejects plain object literals that do not extend Command', () => {
+  assert.throws(
+    () =>
+      new GroupCommand('Invalid', [
+        {
+          name: 'Plain Object',
+          takeSnapshot: () => undefined,
+          shouldDo: () => true,
+          do: () => {},
+          shouldUndo: () => false,
+          undo: () => {},
+        },
+      ]),
+    TypeError
+  );
 });
 
 test('GroupCommand parallel: three branches overlap in time', async () => {
@@ -40,7 +107,7 @@ test('GroupCommand parallel: three branches overlap in time', async () => {
       `${name} should start before the first branch finished. Log: ${log.join(', ')}`
     );
   }
-  assert.ok(group.items.every((item) => item.doStatus === 'SUCCESS'));
+  assert.ok(group.items.every((item) => item.doStatus === DoStatus.SUCCESS));
 });
 
 test('GroupCommand parallel: branch chain runs its child commands strictly in order', async () => {
@@ -67,11 +134,11 @@ test('GroupCommand parallel: branch chain runs its child commands strictly in or
   // Nested items keep their own status and label.
   assert.equal(chainA.items[0].label, 'auth 4.1');
   assert.equal(chainA.items[1].label, 'auth 4.2');
-  assert.equal(chainA.items[0].doStatus, 'SUCCESS');
-  assert.equal(chainA.items[1].doStatus, 'SUCCESS');
-  assert.equal(chainB.items[1].doStatus, 'SUCCESS');
-  assert.equal(fork.items[0].doStatus, 'SUCCESS');
-  assert.equal(fork.items[1].doStatus, 'SUCCESS');
+  assert.equal(chainA.items[0].doStatus, DoStatus.SUCCESS);
+  assert.equal(chainA.items[1].doStatus, DoStatus.SUCCESS);
+  assert.equal(chainB.items[1].doStatus, DoStatus.SUCCESS);
+  assert.equal(fork.items[0].doStatus, DoStatus.SUCCESS);
+  assert.equal(fork.items[1].doStatus, DoStatus.SUCCESS);
 });
 
 test('GroupCommand: stage after a fork starts only after the slowest branch succeeded', async () => {
@@ -89,8 +156,8 @@ test('GroupCommand: stage after a fork starts only after the slowest branch succ
     log.indexOf('4.3 Ensure Magic Application:start') > log.indexOf('ticket 4.2:end'),
     `Stage after fork started before the slowest branch finished. Log: ${log.join(', ')}`
   );
-  assert.equal(step4.items[0].doStatus, 'SUCCESS');
-  assert.equal(step4.items[1].doStatus, 'SUCCESS');
+  assert.equal(step4.items[0].doStatus, DoStatus.SUCCESS);
+  assert.equal(step4.items[1].doStatus, DoStatus.SUCCESS);
 });
 
 test('GroupCommand parallel: a failed branch lets siblings settle before the aggregate error is thrown', async () => {
@@ -117,57 +184,30 @@ test('GroupCommand parallel: a failed branch lets siblings settle before the agg
   assert.ok(log.includes('ticket 4.1:end'), `ticket chain was cancelled. Log: ${log.join(', ')}`);
   assert.ok(log.includes('ticket 4.2:end'), `ticket chain did not finish its second child. Log: ${log.join(', ')}`);
 
-  assert.equal(fork.items[0].doStatus, 'FAILED');
-  assert.equal(fork.items[1].doStatus, 'SUCCESS');
-  assert.equal(fork.items[2].doStatus, 'SUCCESS');
+  assert.equal(fork.items[0].doStatus, DoStatus.FAILED);
+  assert.equal(fork.items[1].doStatus, DoStatus.SUCCESS);
+  assert.equal(fork.items[2].doStatus, DoStatus.SUCCESS);
 });
 
 test('GroupCommand sequential: existing flat groups run in exact order and stop at first failure', async () => {
   const order = [];
-  const record = (name) => ({
-    name,
-    shouldDo: () => true,
-    do: async () => {
-      order.push(name);
-    },
-    undo: async () => {},
-  });
-
-  const sequential = new GroupCommand('Sequential', [record('first'), record('second'), record('third')]);
+  const sequential = new GroupCommand('Sequential', [
+    recordCommand('first', order),
+    recordCommand('second', order),
+    recordCommand('third', order),
+  ]);
   await sequential.do();
   assert.deepEqual(order, ['first', 'second', 'third']);
-  assert.ok(sequential.items.every((item) => item.doStatus === 'SUCCESS'));
+  assert.ok(sequential.items.every((item) => item.doStatus === DoStatus.SUCCESS));
 
   const order2 = [];
   const failing = new GroupCommand('Sequential with failure', [
-    {
-      name: 'ok',
-      shouldDo: () => true,
-      do: async () => {
-        order2.push('ok');
-      },
-      undo: async () => {},
-    },
-    {
-      name: 'boom',
-      shouldDo: () => true,
-      do: async () => {
-        order2.push('boom');
-        throw new Error('boom failed');
-      },
-      undo: async () => {},
-    },
-    {
-      name: 'never',
-      shouldDo: () => true,
-      do: async () => {
-        order2.push('never');
-      },
-      undo: async () => {},
-    },
+    recordCommand('ok', order2),
+    recordCommand('boom', order2, 'boom failed'),
+    recordCommand('never', order2),
   ]);
 
   await assert.rejects(failing.do(), /boom failed/);
   assert.deepEqual(order2, ['ok', 'boom']);
-  assert.equal(failing.items[2].doStatus, 'PENDING');
+  assert.equal(failing.items[2].doStatus, DoStatus.PENDING);
 });

@@ -3,12 +3,36 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { CiWorkFlow, GroupCommand } from '../src/index.ts';
+import { CiWorkFlow, Command, GroupCommand, UndoStatus } from '../src/index.ts';
 import {
   buildCiWorkflow,
   STAGE_PAGES_STEP_NAME,
   writeDeployOutput,
 } from '../scripts/ci-runner.ts';
+
+class StubStageCommand extends Command {
+  constructor(shouldStage) {
+    super();
+    this.name = STAGE_PAGES_STEP_NAME;
+    this.shouldStage = shouldStage;
+  }
+
+  takeSnapshot() {
+    return undefined;
+  }
+
+  shouldDo() {
+    return this.shouldStage;
+  }
+
+  do() {}
+
+  shouldUndo() {
+    return false;
+  }
+
+  undo() {}
+}
 
 test('buildCiWorkflow configures dogfooded sequential, parallel, and Pages staging steps', () => {
   const workflow = buildCiWorkflow();
@@ -16,10 +40,10 @@ test('buildCiWorkflow configures dogfooded sequential, parallel, and Pages stagi
 
   assert.equal(steps.length, 5);
   assert.equal(steps[0].command.name, 'Typecheck (tsc)');
-  assert.equal(steps[0].undoStatus, 'N/A');
+  assert.equal(steps[0].undoStatus, UndoStatus.NONE);
 
   assert.equal(steps[1].command.name, 'Build Package (dist)');
-  assert.equal(steps[1].undoStatus, '-');
+  assert.equal(steps[1].undoStatus, UndoStatus.NONE);
 
   assert.ok(steps[2].command instanceof GroupCommand);
   assert.equal(steps[2].command.parallel, true);
@@ -38,10 +62,10 @@ test('buildCiWorkflow configures dogfooded sequential, parallel, and Pages stagi
   );
 
   assert.equal(steps[3].command.name, 'Verify npm Pack Contents');
-  assert.equal(steps[3].undoStatus, 'N/A');
+  assert.equal(steps[3].undoStatus, UndoStatus.NONE);
 
   assert.equal(steps[4].command.name, 'Stage Pages Site (docs -> _site)');
-  assert.equal(steps[4].undoStatus, '-');
+  assert.equal(steps[4].undoStatus, UndoStatus.NONE);
 });
 
 test('Stage Pages Site step gates on refs/heads/main and cleans _site on undo', async () => {
@@ -49,15 +73,27 @@ test('Stage Pages Site step gates on refs/heads/main and cleans _site on undo', 
   const stageStep = workflow.getSteps()[4];
   const prevRef = process.env.GITHUB_REF;
 
+  const dummyCtx = {
+    data: undefined,
+    workflow: {
+      currentStep: { step: '5', name: STAGE_PAGES_STEP_NAME, doStatus: 'RUNNING', undoStatus: '-' },
+      steps: [],
+      currentPosition: 4,
+      continueOnError: false,
+      isRollingBack: false,
+    },
+  };
+
   try {
     process.env.GITHUB_REF = 'refs/heads/main';
-    assert.equal(await stageStep.command.shouldDo(), true);
+    const snapMain = await stageStep.command.takeSnapshot(dummyCtx);
+    assert.equal(await stageStep.command.shouldDo(dummyCtx, snapMain), true);
 
     process.env.GITHUB_REF = 'refs/heads/feature';
-    assert.equal(await stageStep.command.shouldDo(), false);
+    assert.equal(await stageStep.command.shouldDo(dummyCtx, snapMain), false);
 
     delete process.env.GITHUB_REF;
-    assert.equal(await stageStep.command.shouldDo(), false);
+    assert.equal(await stageStep.command.shouldDo(dummyCtx, snapMain), false);
   } finally {
     if (prevRef === undefined) {
       delete process.env.GITHUB_REF;
@@ -73,8 +109,11 @@ test('Stage Pages Site step gates on refs/heads/main and cleans _site on undo', 
     fs.writeFileSync(path.join(tmpDir, '_site', 'index.html'), '<html></html>');
     process.chdir(tmpDir);
 
-    await stageStep.command.undo();
+    const snap = await stageStep.command.takeSnapshot(dummyCtx);
+    assert.equal(await stageStep.command.shouldUndo(dummyCtx, snap), true);
+    await stageStep.command.undo(dummyCtx, snap);
     assert.equal(fs.existsSync(path.join(tmpDir, '_site')), false);
+    assert.equal(await stageStep.command.shouldUndo(dummyCtx, snap), false);
   } finally {
     process.chdir(origCwd);
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -88,15 +127,7 @@ test('writeDeployOutput writes deploy_pages flag to GITHUB_OUTPUT based on stagi
   try {
     const createStageWorkflow = async (shouldStage) => {
       const wf = new CiWorkFlow();
-      wf.register(
-        {
-          name: STAGE_PAGES_STEP_NAME,
-          shouldDo: () => shouldStage,
-          do: () => {},
-          undo: () => {},
-        },
-        true
-      );
+      wf.register(new StubStageCommand(shouldStage));
       await wf.run();
       return wf;
     };

@@ -2,8 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { CiWorkFlow, ParallelGroupCommand } from '../src/index.ts';
-import type { ICommand, IWorkflowBuilder } from '../src/index.ts';
+import { CiWorkFlow, Command, ParallelGroupCommand } from '../src/index.ts';
+import type { IWorkflowBuilder, WorkflowContext } from '../src/index.ts';
 import {
   createBuildDistCommand,
   createCommandStep,
@@ -23,6 +23,22 @@ export interface PublishContext {
   runner?: CommandRunner;
 }
 
+export interface PublishRuntimeData {
+  tarballPath?: string;
+}
+
+interface ManifestSnapshot {
+  pkgJson: string;
+  lockJson?: string;
+  hasLockfile: boolean;
+  needsSync: boolean;
+}
+
+interface NpmrcSnapshot {
+  hadPrevious: boolean;
+  previousContent?: string;
+}
+
 export function normalizeTagVersion(tag: string): string {
   if (!tag.startsWith('v')) {
     throw new Error(`Invalid release tag "${tag}": expected leading "v" prefix`);
@@ -38,11 +54,11 @@ function readJsonFile(filePath: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
 }
 
-function isLockfileSynced(lockPath: string, targetVersion: string): boolean {
-  if (!fs.existsSync(lockPath)) {
+function isLockfileSynced(lockContent: string | undefined, targetVersion: string): boolean {
+  if (lockContent === undefined) {
     return true;
   }
-  const lock = readJsonFile(lockPath);
+  const lock = JSON.parse(lockContent) as Record<string, unknown>;
   if (lock.version !== targetVersion) {
     return false;
   }
@@ -53,38 +69,37 @@ function isLockfileSynced(lockPath: string, targetVersion: string): boolean {
   return true;
 }
 
-export class SyncPackageVersionCommand
-  implements
-    ICommand<
-      { version: string; cwd: string },
-      { pkgJson?: string; lockJson?: string; hasLockfile?: boolean }
-    >
-{
+export class SyncPackageVersionCommand extends Command<PublishRuntimeData, ManifestSnapshot> {
   public readonly name = 'Sync Package Version from Tag';
   public readonly parameters: { version: string; cwd: string };
-  public state: { pkgJson?: string; lockJson?: string; hasLockfile?: boolean } = {};
   private readonly runner: CommandRunner;
 
   constructor(version: string, cwd: string, runner: CommandRunner = runChildCommand) {
+    super();
     this.parameters = { version, cwd };
     this.runner = runner;
   }
 
-  public shouldDo(): boolean {
+  public takeSnapshot(_context: WorkflowContext<PublishRuntimeData>): ManifestSnapshot {
     const pkgPath = path.join(this.parameters.cwd, 'package.json');
     const lockPath = path.join(this.parameters.cwd, 'package-lock.json');
+
+    const pkgJson = fs.readFileSync(pkgPath, 'utf-8');
+    const hasLockfile = fs.existsSync(lockPath);
+    const lockJson = hasLockfile ? fs.readFileSync(lockPath, 'utf-8') : undefined;
+
     const pkg = readJsonFile(pkgPath);
-    return pkg.version !== this.parameters.version || !isLockfileSynced(lockPath, this.parameters.version);
+    const needsSync =
+      pkg.version !== this.parameters.version || !isLockfileSynced(lockJson, this.parameters.version);
+
+    return { pkgJson, lockJson, hasLockfile, needsSync };
   }
 
-  public async do(): Promise<void> {
-    const pkgPath = path.join(this.parameters.cwd, 'package.json');
-    const lockPath = path.join(this.parameters.cwd, 'package-lock.json');
+  public shouldDo(_context: WorkflowContext<PublishRuntimeData>, snapshot: ManifestSnapshot): boolean {
+    return snapshot.needsSync;
+  }
 
-    this.state.pkgJson = fs.readFileSync(pkgPath, 'utf-8');
-    this.state.hasLockfile = fs.existsSync(lockPath);
-    this.state.lockJson = this.state.hasLockfile ? fs.readFileSync(lockPath, 'utf-8') : undefined;
-
+  public async do(_context: WorkflowContext<PublishRuntimeData>, _snapshot: ManifestSnapshot): Promise<void> {
     await this.runner({
       label: this.name,
       command: 'npm',
@@ -93,15 +108,21 @@ export class SyncPackageVersionCommand
     });
   }
 
-  public undo(): void {
+  public shouldUndo(_context: WorkflowContext<PublishRuntimeData>, snapshot: ManifestSnapshot): boolean {
+    const pkgPath = path.join(this.parameters.cwd, 'package.json');
+    const lockPath = path.join(this.parameters.cwd, 'package-lock.json');
+    const currentPkg = fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath, 'utf-8') : undefined;
+    const currentLock = fs.existsSync(lockPath) ? fs.readFileSync(lockPath, 'utf-8') : undefined;
+    return currentPkg !== snapshot.pkgJson || (snapshot.hasLockfile && currentLock !== snapshot.lockJson);
+  }
+
+  public undo(_context: WorkflowContext<PublishRuntimeData>, snapshot: ManifestSnapshot): void {
     const pkgPath = path.join(this.parameters.cwd, 'package.json');
     const lockPath = path.join(this.parameters.cwd, 'package-lock.json');
 
-    if (this.state.pkgJson !== undefined) {
-      fs.writeFileSync(pkgPath, this.state.pkgJson, 'utf-8');
-    }
-    if (this.state.hasLockfile && this.state.lockJson !== undefined) {
-      fs.writeFileSync(lockPath, this.state.lockJson, 'utf-8');
+    fs.writeFileSync(pkgPath, snapshot.pkgJson, 'utf-8');
+    if (snapshot.hasLockfile && snapshot.lockJson !== undefined) {
+      fs.writeFileSync(lockPath, snapshot.lockJson, 'utf-8');
     }
     console.log('[Rollback] Restored package manifests');
   }
@@ -130,22 +151,26 @@ function parsePackedFilename(stdout: string): string {
   return lastLine;
 }
 
-export class PackTarballCommand implements ICommand<{ cwd: string }, { tarballPath?: string }> {
+export class PackTarballCommand extends Command<PublishRuntimeData, void> {
   public readonly name = 'Pack Package Tarball';
   public readonly parameters: { cwd: string };
-  public state: { tarballPath?: string } = {};
   private readonly runner: CommandRunner;
 
   constructor(cwd: string, runner: CommandRunner = runChildCommand) {
+    super();
     this.parameters = { cwd };
     this.runner = runner;
   }
 
-  public shouldDo(): boolean {
+  public takeSnapshot(_context: WorkflowContext<PublishRuntimeData>): void {
+    return undefined;
+  }
+
+  public shouldDo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): boolean {
     return true;
   }
 
-  public async do(): Promise<void> {
+  public async do(context: WorkflowContext<PublishRuntimeData>, _snapshot: void): Promise<void> {
     const stdout = await this.runner({
       label: this.name,
       command: 'npm',
@@ -160,67 +185,204 @@ export class PackTarballCommand implements ICommand<{ cwd: string }, { tarballPa
       throw new Error(`Packed tarball not found at ${resolvedPath}`);
     }
 
-    this.state.tarballPath = resolvedPath;
+    context.data.tarballPath = resolvedPath;
     console.log(`Packed verified tarball: ${filename}`);
   }
 
-  public undo(): void {
-    if (this.state.tarballPath && fs.existsSync(this.state.tarballPath)) {
-      fs.rmSync(this.state.tarballPath, { force: true });
-      console.log(`[Rollback] Removed packed tarball ${path.basename(this.state.tarballPath)}`);
+  public shouldUndo(context: WorkflowContext<PublishRuntimeData>, _snapshot: void): boolean {
+    return Boolean(context.data.tarballPath && fs.existsSync(context.data.tarballPath));
+  }
+
+  public undo(context: WorkflowContext<PublishRuntimeData>, _snapshot: void): void {
+    const tarballPath = context.data.tarballPath;
+    if (tarballPath && fs.existsSync(tarballPath)) {
+      fs.rmSync(tarballPath, { force: true });
+      console.log(`[Rollback] Removed packed tarball ${path.basename(tarballPath)}`);
     }
   }
 }
 
-interface NpmrcBackupState {
-  configured: boolean;
-  hadPrevious: boolean;
-  previousContent?: string;
+function captureNpmrcSnapshot(npmrcPath: string): NpmrcSnapshot {
+  if (fs.existsSync(npmrcPath)) {
+    return {
+      hadPrevious: true,
+      previousContent: fs.readFileSync(npmrcPath, 'utf-8'),
+    };
+  }
+  return { hadPrevious: false };
 }
 
-function restoreNpmrc(npmrcPath: string, state: NpmrcBackupState): void {
-  if (!state.configured) {
-    return;
+function isNpmrcDifferentFromSnapshot(npmrcPath: string, snapshot: NpmrcSnapshot): boolean {
+  const existsNow = fs.existsSync(npmrcPath);
+  if (!snapshot.hadPrevious) {
+    return existsNow;
   }
-  if (state.hadPrevious && state.previousContent !== undefined) {
-    fs.writeFileSync(npmrcPath, state.previousContent, 'utf-8');
+  if (!existsNow) {
+    return true;
+  }
+  return fs.readFileSync(npmrcPath, 'utf-8') !== snapshot.previousContent;
+}
+
+function restoreNpmrcFromSnapshot(npmrcPath: string, snapshot: NpmrcSnapshot): void {
+  if (snapshot.hadPrevious && snapshot.previousContent !== undefined) {
+    fs.writeFileSync(npmrcPath, snapshot.previousContent, 'utf-8');
   } else {
     fs.rmSync(npmrcPath, { force: true });
   }
-  state.configured = false;
-  state.hadPrevious = false;
-  state.previousContent = undefined;
+}
+
+class ValidateSemverTagCommand extends Command<PublishRuntimeData, void> {
+  public readonly name = 'Validate Semver Tag';
+  private readonly tag: string;
+
+  constructor(tag: string) {
+    super();
+    this.tag = tag;
+  }
+
+  public takeSnapshot(_context: WorkflowContext<PublishRuntimeData>): void {
+    return undefined;
+  }
+
+  public shouldDo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): boolean {
+    return true;
+  }
+
+  public do(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): void {
+    normalizeTagVersion(this.tag);
+  }
+
+  public shouldUndo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): boolean {
+    return false;
+  }
+
+  public undo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): void {}
+}
+
+class ConfigureNpmTokenAuthCommand extends Command<PublishRuntimeData, NpmrcSnapshot> {
+  public readonly name = 'Configure npm Token Auth';
+  private readonly npmrcPath: string;
+  private readonly dryRun: boolean;
+  private readonly npmToken?: string;
+  private readonly onSnapshotCaptured: (snapshot: NpmrcSnapshot) => void;
+
+  constructor(
+    npmrcPath: string,
+    dryRun: boolean,
+    npmToken: string | undefined,
+    onSnapshotCaptured: (snapshot: NpmrcSnapshot) => void
+  ) {
+    super();
+    this.npmrcPath = npmrcPath;
+    this.dryRun = dryRun;
+    this.npmToken = npmToken;
+    this.onSnapshotCaptured = onSnapshotCaptured;
+  }
+
+  public takeSnapshot(_context: WorkflowContext<PublishRuntimeData>): NpmrcSnapshot {
+    const snapshot = captureNpmrcSnapshot(this.npmrcPath);
+    this.onSnapshotCaptured(snapshot);
+    return snapshot;
+  }
+
+  public shouldDo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: NpmrcSnapshot): boolean {
+    return !this.dryRun && Boolean(this.npmToken);
+  }
+
+  public do(_context: WorkflowContext<PublishRuntimeData>, _snapshot: NpmrcSnapshot): void {
+    if (!this.npmToken) {
+      throw new Error('NPM_TOKEN is required for token auth configuration');
+    }
+    fs.mkdirSync(path.dirname(this.npmrcPath), { recursive: true });
+    fs.writeFileSync(this.npmrcPath, `//registry.npmjs.org/:_authToken=${this.npmToken}\n`, {
+      encoding: 'utf-8',
+      mode: 0o600,
+    });
+  }
+
+  public shouldUndo(_context: WorkflowContext<PublishRuntimeData>, snapshot: NpmrcSnapshot): boolean {
+    return isNpmrcDifferentFromSnapshot(this.npmrcPath, snapshot);
+  }
+
+  public undo(_context: WorkflowContext<PublishRuntimeData>, snapshot: NpmrcSnapshot): void {
+    restoreNpmrcFromSnapshot(this.npmrcPath, snapshot);
+    console.log('[Rollback] Reverted temporary ~/.npmrc auth configuration');
+  }
+}
+
+class PublishToNpmCommand extends Command<PublishRuntimeData, void> {
+  public readonly name: string;
+  private readonly runner: CommandRunner;
+  private readonly cwd: string;
+  private readonly argsForTarball: (tarballPath: string) => string[];
+  private readonly gate: () => boolean;
+  private readonly onSuccess?: () => void;
+
+  constructor(options: {
+    name: string;
+    runner: CommandRunner;
+    cwd: string;
+    argsForTarball: (tarballPath: string) => string[];
+    gate: () => boolean;
+    onSuccess?: () => void;
+  }) {
+    super();
+    this.name = options.name;
+    this.runner = options.runner;
+    this.cwd = options.cwd;
+    this.argsForTarball = options.argsForTarball;
+    this.gate = options.gate;
+    this.onSuccess = options.onSuccess;
+  }
+
+  public takeSnapshot(_context: WorkflowContext<PublishRuntimeData>): void {
+    return undefined;
+  }
+
+  public shouldDo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): boolean {
+    return this.gate();
+  }
+
+  public async do(context: WorkflowContext<PublishRuntimeData>, _snapshot: void): Promise<void> {
+    const tarballPath = context.data.tarballPath;
+    if (!tarballPath) {
+      throw new Error('Missing packed tarball path from Pack Package Tarball step');
+    }
+    await this.runner({
+      label: this.name,
+      command: 'npm',
+      args: this.argsForTarball(tarballPath),
+      cwd: this.cwd,
+    });
+    this.onSuccess?.();
+  }
+
+  public shouldUndo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): boolean {
+    return false;
+  }
+
+  public undo(_context: WorkflowContext<PublishRuntimeData>, _snapshot: void): void {}
 }
 
 export class PublishWorkflowBuilder implements IWorkflowBuilder<PublishContext> {
-  public build(ctx: PublishContext): CiWorkFlow {
+  public build(ctx: PublishContext): CiWorkFlow<PublishContext> {
     const cwd = ctx.cwd ?? process.cwd();
     const runner = ctx.runner ?? runChildCommand;
     const npmrcPath = ctx.npmrcPath ?? path.join(os.homedir(), '.npmrc');
     const dryRun = ctx.dryRun ?? false;
     const npmToken = ctx.npmToken?.trim() ? ctx.npmToken.trim() : undefined;
 
-    const workflow = new CiWorkFlow();
+    const workflow = new CiWorkFlow<PublishRuntimeData>({ data: {} });
     const version = ctx.tag.startsWith('v') ? ctx.tag.slice(1) : ctx.tag;
-    const packCmd = new PackTarballCommand(cwd, runner);
-    const authState: NpmrcBackupState = { configured: false, hadPrevious: false };
+    let capturedNpmrcSnapshot: NpmrcSnapshot | undefined;
 
     workflow.registerGroup('Release Preparation', [
       {
         label: 'prep',
-        hasUndo: false,
-        command: {
-          name: 'Validate Semver Tag',
-          shouldDo: () => true,
-          do: () => {
-            normalizeTagVersion(ctx.tag);
-          },
-          undo: () => {},
-        },
+        command: new ValidateSemverTagCommand(ctx.tag),
       },
       {
         label: 'prep',
-        hasUndo: true,
         command: new SyncPackageVersionCommand(version, cwd, runner),
       },
     ]);
@@ -228,107 +390,78 @@ export class PublishWorkflowBuilder implements IWorkflowBuilder<PublishContext> 
     workflow.registerGroup('Build & Verification', [
       {
         label: 'build',
-        hasUndo: false,
-        command: createCommandStep('Typecheck (tsc)', 'npm', ['run', 'typecheck'], undefined, {
-          runner,
-          cwd,
-        }),
+        command: createCommandStep<PublishRuntimeData>(
+          'Typecheck (tsc)',
+          'npm',
+          ['run', 'typecheck'],
+          undefined,
+          { runner, cwd }
+        ),
       },
       {
         label: 'build',
-        hasUndo: true,
-        command: createBuildDistCommand({ runner, cwd }),
+        command: createBuildDistCommand<PublishRuntimeData>({ runner, cwd }),
       },
-      new ParallelGroupCommand(
+      new ParallelGroupCommand<PublishRuntimeData>(
         'Parallel Verification Suite',
-        createVerificationParallelEntries({ runner, cwd }),
+        createVerificationParallelEntries<PublishRuntimeData>({ runner, cwd }),
         '',
         3
       ),
       {
         label: 'pack',
-        hasUndo: true,
-        command: packCmd,
+        command: new PackTarballCommand(cwd, runner),
       },
     ]);
 
     workflow.registerGroup('npm Release', [
       {
         label: 'auth',
-        hasUndo: true,
-        command: {
-          name: 'Configure npm Token Auth',
-          shouldDo: () => !dryRun && Boolean(npmToken),
-          do: () => {
-            if (!npmToken) {
-              throw new Error('NPM_TOKEN is required for token auth configuration');
-            }
-            fs.mkdirSync(path.dirname(npmrcPath), { recursive: true });
-            if (fs.existsSync(npmrcPath)) {
-              authState.hadPrevious = true;
-              authState.previousContent = fs.readFileSync(npmrcPath, 'utf-8');
-            } else {
-              authState.hadPrevious = false;
-              authState.previousContent = undefined;
-            }
-            fs.writeFileSync(npmrcPath, `//registry.npmjs.org/:_authToken=${npmToken}\n`, {
-              encoding: 'utf-8',
-              mode: 0o600,
-            });
-            authState.configured = true;
-          },
-          undo: () => {
-            restoreNpmrc(npmrcPath, authState);
-            console.log('[Rollback] Reverted temporary ~/.npmrc auth configuration');
-          },
-        },
+        command: new ConfigureNpmTokenAuthCommand(npmrcPath, dryRun, npmToken, (snap) => {
+          capturedNpmrcSnapshot = snap;
+        }),
       },
       {
         label: 'publish',
-        hasUndo: false,
-        command: {
+        command: new PublishToNpmCommand({
           name: 'Publish to npm (Token + Provenance)',
-          shouldDo: () => !dryRun && Boolean(npmToken),
-          do: async () => {
-            const tarballPath = packCmd.state.tarballPath;
-            if (!tarballPath) {
-              throw new Error('Missing packed tarball path from Pack Package Tarball step');
+          runner,
+          cwd,
+          gate: () => !dryRun && Boolean(npmToken),
+          argsForTarball: (tarballPath) => [
+            'publish',
+            tarballPath,
+            '--provenance',
+            '--access',
+            'public',
+            '--ignore-scripts',
+          ],
+          onSuccess: () => {
+            if (capturedNpmrcSnapshot) {
+              restoreNpmrcFromSnapshot(npmrcPath, capturedNpmrcSnapshot);
             }
-            await runner({
-              label: 'Publish to npm (Token + Provenance)',
-              command: 'npm',
-              args: ['publish', tarballPath, '--provenance', '--access', 'public', '--ignore-scripts'],
-              cwd,
-            });
-            restoreNpmrc(npmrcPath, authState);
           },
-          undo: () => {},
-        },
+        }),
       },
       {
         label: 'publish',
-        hasUndo: false,
-        command: {
+        command: new PublishToNpmCommand({
           name: 'Publish to npm (OIDC Trusted Publishing)',
-          shouldDo: () => !dryRun && !npmToken,
-          do: async () => {
-            const tarballPath = packCmd.state.tarballPath;
-            if (!tarballPath) {
-              throw new Error('Missing packed tarball path from Pack Package Tarball step');
-            }
-            await runner({
-              label: 'Publish to npm (OIDC Trusted Publishing)',
-              command: 'npm',
-              args: ['publish', tarballPath, '--access', 'public', '--ignore-scripts'],
-              cwd,
-            });
-          },
-          undo: () => {},
-        },
+          runner,
+          cwd,
+          gate: () => !dryRun && !npmToken,
+          argsForTarball: (tarballPath) => [
+            'publish',
+            tarballPath,
+            '--access',
+            'public',
+            '--ignore-scripts',
+          ],
+        }),
       },
     ]);
 
-    return workflow;
+    return workflow as unknown as CiWorkFlow<PublishContext>;
   }
 }
 

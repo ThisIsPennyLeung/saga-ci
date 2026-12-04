@@ -1,15 +1,22 @@
 import * as fs from 'node:fs';
-import type { GroupEntry, ICommand, StepRecord } from './ICommand.ts';
+import { Command, DoStatus, UndoStatus } from './ICommand.ts';
+import type {
+  GroupEntry,
+  ScopedWorkflowView,
+  StepRecord,
+  StepView,
+  WorkflowContext,
+} from './ICommand.ts';
 import { GroupCommand } from './GroupCommand.ts';
 import type { GroupItem } from './GroupCommand.ts';
 
 /**
  * One rendered leaf of the workflow: a plain step or a leaf item of a (possibly nested) group.
  */
-interface FlatLeaf {
+interface FlatLeaf<TData = unknown> {
   step: string;
   name: string;
-  status: StepRecord | GroupItem;
+  status: StepRecord<TData> | GroupItem<TData>;
 }
 
 /**
@@ -24,29 +31,36 @@ interface FlattenScope {
   displayStep?: string;
 }
 
-export interface CiWorkFlowOptions {
+export interface CiWorkFlowOptions<TData = unknown> {
   continueOnError?: boolean;
+  data?: TData;
 }
 
-export class CiWorkFlow {
+export class CiWorkFlow<TData = unknown> {
   public readonly continueOnError: boolean;
-  private steps: StepRecord[] = [];
+  private readonly initialData?: TData;
+  private steps: StepRecord<TData>[] = [];
   private currentPosition: number = -1;
 
-  constructor(options?: CiWorkFlowOptions) {
+  constructor(options?: CiWorkFlowOptions<TData>) {
     this.continueOnError = options?.continueOnError ?? false;
+    this.initialData = options?.data;
   }
 
   /**
-   * Registers a step command in the workflow sequence.
-   * If `hasUndo` is false, undoStatus is initialized to 'N/A'.
+   * Registers a Command subclass instance in the workflow sequence.
    */
-  public register(command: ICommand, hasUndo: boolean = true): this {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- heterogeneous snapshots across steps
+  public register(command: Command<TData, any>): this {
+    if (!(command instanceof Command)) {
+      throw new TypeError('Registered step must be an instance of Command');
+    }
     this.steps.push({
       stepNumber: this.steps.length + 1,
       command,
-      doStatus: 'PENDING',
-      undoStatus: hasUndo ? '-' : 'N/A',
+      doStatus: DoStatus.PENDING,
+      undoStatus: UndoStatus.NONE,
+      hasSnapshot: false,
     });
     return this;
   }
@@ -56,13 +70,13 @@ export class CiWorkFlow {
    */
   public registerGroup(
     groupName: string,
-    commands: GroupEntry[],
+    commands: GroupEntry<TData>[],
     parallel: boolean = false,
     maxConcurrency?: number,
     continueOnError?: boolean
   ): this {
     const nextStepNum = this.steps.length + 1;
-    const groupCmd = new GroupCommand(
+    const groupCmd = new GroupCommand<TData>(
       groupName,
       commands,
       nextStepNum,
@@ -75,8 +89,9 @@ export class CiWorkFlow {
     this.steps.push({
       stepNumber: nextStepNum,
       command: groupCmd,
-      doStatus: 'PENDING',
-      undoStatus: '-',
+      doStatus: DoStatus.PENDING,
+      undoStatus: UndoStatus.NONE,
+      hasSnapshot: false,
     });
     return this;
   }
@@ -86,14 +101,14 @@ export class CiWorkFlow {
    */
   public registerParallel(
     groupName: string,
-    commands: GroupEntry[],
+    commands: GroupEntry<TData>[],
     maxConcurrency?: number,
     continueOnError?: boolean
   ): this {
     return this.registerGroup(groupName, commands, true, maxConcurrency, continueOnError);
   }
 
-  public getSteps(): ReadonlyArray<StepRecord> {
+  public getSteps(): ReadonlyArray<StepRecord<TData>> {
     return this.steps;
   }
 
@@ -106,8 +121,8 @@ export class CiWorkFlow {
    * A top-level group contributes its items; nested group items (branch chains) contribute
    * their children recursively, and only an empty group container is rendered as its own leaf.
    */
-  private collectLeaves(): FlatLeaf[] {
-    const leaves: FlatLeaf[] = [];
+  private collectLeaves(): FlatLeaf<TData>[] {
+    const leaves: FlatLeaf<TData>[] = [];
 
     for (const step of this.steps) {
       if (step.command instanceof GroupCommand) {
@@ -135,7 +150,11 @@ export class CiWorkFlow {
    * A label is prefixed to the name as `[label] name`; an item without its own label
    * inherits the nearest ancestor label.
    */
-  private flattenGroupItems(items: ReadonlyArray<GroupItem>, scope: FlattenScope, out: FlatLeaf[]): void {
+  private flattenGroupItems(
+    items: ReadonlyArray<GroupItem<TData>>,
+    scope: FlattenScope,
+    out: FlatLeaf<TData>[]
+  ): void {
     items.forEach((item, idx) => {
       const positionalStep = scope.parentStep === undefined ? item.subStep : `${scope.parentStep}.${idx + 1}`;
       const label = item.label ?? scope.label;
@@ -156,6 +175,58 @@ export class CiWorkFlow {
         status: item,
       });
     });
+  }
+
+  private buildWorkflowContext(
+    step: StepRecord<TData>,
+    state: { data: TData; isRollingBack: boolean; failure?: Error }
+  ): WorkflowContext<TData> {
+    const self = this;
+
+    const workflowView: ScopedWorkflowView = {
+      get currentStep(): StepView {
+        return Object.freeze({
+          step: String(step.stepNumber),
+          name: step.command.name,
+          doStatus: step.doStatus,
+          undoStatus: step.undoStatus,
+          ...(step.error ? { error: step.error } : {}),
+        });
+      },
+      get steps(): ReadonlyArray<StepView> {
+        return self.collectLeaves().map((leaf) =>
+          Object.freeze({
+            step: leaf.step,
+            name: leaf.name,
+            doStatus: leaf.status.doStatus,
+            undoStatus: leaf.status.undoStatus,
+            ...(leaf.status.error ? { error: leaf.status.error } : {}),
+          })
+        );
+      },
+      get currentPosition(): number {
+        return self.currentPosition;
+      },
+      get continueOnError(): boolean {
+        return self.continueOnError;
+      },
+      get isRollingBack(): boolean {
+        return state.isRollingBack;
+      },
+      get failure(): Error | undefined {
+        return state.failure;
+      },
+    };
+
+    return {
+      get data(): TData {
+        return state.data;
+      },
+      set data(value: TData) {
+        state.data = value;
+      },
+      workflow: workflowView,
+    };
   }
 
   /**
@@ -232,7 +303,7 @@ export class CiWorkFlow {
 
     for (const leaf of this.collectLeaves()) {
       if (leaf.status.error) {
-        const phase = leaf.status.undoStatus === 'FAILED' ? 'Rollback' : 'Execution';
+        const phase = leaf.status.undoStatus === UndoStatus.FAILED ? 'Rollback' : 'Execution';
         errorEntries.push({
           step: leaf.step,
           name: leaf.name,
@@ -289,46 +360,77 @@ export class CiWorkFlow {
     this.writeStepSummary();
   }
 
+  private static isRollbackEligible<TData>(step: StepRecord<TData>): boolean {
+    if (
+      step.doStatus === DoStatus.PENDING ||
+      step.doStatus === DoStatus.SKIPPED ||
+      step.undoStatus === UndoStatus.NA ||
+      step.undoStatus === UndoStatus.SHIELDED
+    ) {
+      return false;
+    }
+    if (step.command instanceof GroupCommand) {
+      return step.command.hasCompensableWork();
+    }
+    return (
+      step.hasSnapshot &&
+      (step.doStatus === DoStatus.SUCCESS || step.doStatus === DoStatus.FAILED)
+    );
+  }
+
   /**
    * Executes the registered workflow commands forward sequentially.
-   * If an error occurs:
-   * - If continueOnError is false (default): catches it, unwinds backwards executing `undo()`
-   *   for applied steps, and rethrows the failure.
-   * - If continueOnError is true: marks step as FAILED, skips rollback, continues forward
-   *   executing subsequent steps, and rethrows a composite error at the end if any step failed.
+   * For each step:
+   * - Takes a snapshot via `takeSnapshot(context)`
+   * - Evaluates `shouldDo(context, snapshot)`
+   * - Runs `do(context, snapshot)` when `shouldDo` returns true
+   *
+   * On error with `continueOnError: false` (default), unwinds backwards from the failed step
+   * evaluating `shouldUndo(context, snapshot)` and invoking `undo(context, snapshot)` when true.
    */
-  public async run(): Promise<void> {
+  public async run(data?: TData): Promise<void> {
     const executionFailures: Error[] = [];
+    const runtimeState: { data: TData; isRollingBack: boolean; failure?: Error } = {
+      data: data !== undefined ? data : (this.initialData ?? ({} as TData)),
+      isRollingBack: false,
+    };
 
     for (this.currentPosition = 0; this.currentPosition < this.steps.length; this.currentPosition++) {
       const step = this.steps[this.currentPosition];
-      step.doStatus = 'RUNNING';
+      const context = this.buildWorkflowContext(step, runtimeState);
+      step.doStatus = DoStatus.RUNNING;
       this.print();
 
       try {
-        const shouldExecute = await step.command.shouldDo();
+        step.snapshot = await step.command.takeSnapshot(context);
+        step.hasSnapshot = true;
+
+        const shouldExecute = await step.command.shouldDo(context, step.snapshot);
         if (!shouldExecute) {
-          step.doStatus = 'SKIPPED';
-          step.undoStatus = 'N/A';
+          step.doStatus = DoStatus.SKIPPED;
+          step.undoStatus = UndoStatus.NA;
           this.print();
           continue;
         }
 
-        await step.command.do();
+        await step.command.do(context, step.snapshot);
 
         // Handle commands that marked themselves as SKIPPED during do()
-        if (step.doStatus === 'RUNNING') {
-          step.doStatus = 'SUCCESS';
+        if (step.doStatus === DoStatus.RUNNING) {
+          step.doStatus = DoStatus.SUCCESS;
         }
         this.print();
       } catch (error) {
         const caughtError = error instanceof Error ? error : new Error(String(error));
-        step.doStatus = 'FAILED';
+        step.doStatus = DoStatus.FAILED;
         step.error = caughtError;
         executionFailures.push(caughtError);
         this.print();
 
         if (!this.continueOnError) {
+          runtimeState.isRollingBack = true;
+          runtimeState.failure = caughtError;
+
           console.error(`\n[CiWorkFlow] Workflow execution failed at Step ${this.currentPosition + 1}: ${caughtError.message}`);
           console.log('[CiWorkFlow] Initiating reverse-order compensating rollback...\n');
 
@@ -337,35 +439,36 @@ export class CiWorkFlow {
           // Compensating rollback loop in reverse order
           while (this.currentPosition >= 0) {
             const rollbackStep = this.steps[this.currentPosition];
-
-            // Groups need compensation when any nested child succeeded or failed after starting.
-            // Other steps are reverted only when they succeeded.
-            const needsUndo =
-              rollbackStep.command instanceof GroupCommand
-                ? rollbackStep.command.hasCompensableWork()
-                : rollbackStep.doStatus === 'SUCCESS';
-
-            if (
-              rollbackStep.undoStatus !== 'N/A' &&
-              rollbackStep.undoStatus !== 'SHIELDED' &&
-              rollbackStep.doStatus !== 'SKIPPED' &&
-              needsUndo
-            ) {
-              rollbackStep.undoStatus = 'RUNNING';
-              this.print();
+            if (CiWorkFlow.isRollbackEligible(rollbackStep)) {
+              const rollbackContext = this.buildWorkflowContext(rollbackStep, runtimeState);
               try {
-                await rollbackStep.command.undo();
-                if (rollbackStep.undoStatus === 'RUNNING') {
-                  rollbackStep.undoStatus = 'REVERTED';
+                const needsUndo = await rollbackStep.command.shouldUndo(
+                  rollbackContext,
+                  rollbackStep.snapshot
+                );
+                if (!needsUndo) {
+                  rollbackStep.undoStatus = UndoStatus.SKIPPED;
+                  this.print();
+                } else {
+                  rollbackStep.undoStatus = UndoStatus.RUNNING;
+                  this.print();
+                  await rollbackStep.command.undo(rollbackContext, rollbackStep.snapshot);
+                  if (rollbackStep.undoStatus === UndoStatus.RUNNING) {
+                    rollbackStep.undoStatus = UndoStatus.REVERTED;
+                  }
+                  this.print();
                 }
               } catch (undoErr) {
-                console.error(`[CiWorkFlow] Error undoing step ${rollbackStep.stepNumber} (${rollbackStep.command.name}):`, undoErr);
-                rollbackStep.undoStatus = 'FAILED';
+                console.error(
+                  `[CiWorkFlow] Error undoing step ${rollbackStep.stepNumber} (${rollbackStep.command.name}):`,
+                  undoErr
+                );
+                rollbackStep.undoStatus = UndoStatus.FAILED;
                 rollbackStep.error = undoErr instanceof Error ? undoErr : new Error(String(undoErr));
                 rollbackFailures.push(rollbackStep.error);
+                this.print();
               }
-              this.print();
-            } else if (rollbackStep.undoStatus === 'N/A') {
+            } else if (rollbackStep.undoStatus === UndoStatus.NA) {
               console.log(`[CiWorkFlow] Step ${rollbackStep.stepNumber} (${rollbackStep.command.name}) rollback: N/A`);
             }
 
