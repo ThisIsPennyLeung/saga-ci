@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { GroupCommand } from '../src/index.ts';
-import { PublishWorkflowBuilder } from '../scripts/publish-runner.ts';
+import { PublishWorkflowBuilder, resolveNpmDistTag } from '../scripts/publish-runner.ts';
 
 function createTempWorkspace(initialVersion = '1.0.1') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'saga-ci-publish-test-'));
@@ -274,5 +274,77 @@ test('PublishWorkflowBuilder skips auth and publish steps in dryRun mode', async
     assert.match(table, /\|\s*3\.3\s*\|\s*\[publish\] Publish to npm \(OIDC Trusted Publishing\)\s*\|\s*SKIPPED\s*\|\s*N\/A\s*\|/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resolveNpmDistTag resolves stable, named prerelease, numeric prerelease, and explicit overrides', () => {
+  assert.equal(resolveNpmDistTag('1.0.3'), undefined);
+  assert.equal(resolveNpmDistTag('1.0.3+build.1'), undefined);
+  assert.equal(resolveNpmDistTag('1.2.0-beta.1'), 'beta');
+  assert.equal(resolveNpmDistTag('1.2.0-ALPHA.0+exp.1'), 'alpha');
+  assert.equal(resolveNpmDistTag('1.2.0-rc-1'), 'rc-1');
+  assert.equal(resolveNpmDistTag('1.2.0-0'), 'next');
+  assert.equal(resolveNpmDistTag('1.2.0-12.alpha'), 'next');
+  assert.equal(resolveNpmDistTag('1.0.3', 'canary'), 'canary');
+  assert.equal(resolveNpmDistTag('1.2.0-beta.1', 'preview'), 'preview');
+});
+
+test('PublishWorkflowBuilder appends --tag for prereleases in OIDC and token modes', async () => {
+  for (const scenario of [
+    { tag: 'v1.2.0-beta.1', expectedTag: 'beta', npmToken: undefined },
+    { tag: 'v1.2.0-0', expectedTag: 'next', npmToken: 'token-value' },
+    { tag: 'v1.2.0-rc.2', distTag: 'preview', expectedTag: 'preview', npmToken: undefined },
+  ]) {
+    const version = scenario.tag.slice(1);
+    const { dir } = createTempWorkspace(version);
+    const npmrcPath = path.join(dir, '.npmrc');
+    const calls = [];
+    const tarballName = `saga-ci-${version}.tgz`;
+
+    try {
+      const workflow = new PublishWorkflowBuilder().build({
+        tag: scenario.tag,
+        distTag: scenario.distTag,
+        npmToken: scenario.npmToken,
+        cwd: dir,
+        npmrcPath,
+        runner: async ({ args }) => {
+          calls.push(args);
+          if (args[0] === 'pack') {
+            fs.writeFileSync(path.join(dir, tarballName), 'tarball-bytes');
+            return JSON.stringify([{ filename: tarballName }]);
+          }
+          return '';
+        },
+      });
+
+      await workflow.run();
+
+      const publishCalls = calls.filter((args) => args[0] === 'publish');
+      assert.equal(publishCalls.length, 1);
+      const expectedArgs = scenario.npmToken
+        ? [
+            'publish',
+            path.join(dir, tarballName),
+            '--provenance',
+            '--access',
+            'public',
+            '--ignore-scripts',
+            '--tag',
+            scenario.expectedTag,
+          ]
+        : [
+            'publish',
+            path.join(dir, tarballName),
+            '--access',
+            'public',
+            '--ignore-scripts',
+            '--tag',
+            scenario.expectedTag,
+          ];
+      assert.deepEqual(publishCalls[0], expectedArgs);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });

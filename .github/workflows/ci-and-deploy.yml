@@ -1,10 +1,10 @@
-name: update-page-and-build
+name: ci-and-deploy
 
 on:
   push:
 
 jobs:
-  update-page-and-build:
+  ci-and-build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -16,6 +16,10 @@ jobs:
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'github-pages' || 'ci' }}
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      deploy_pages: ${{ steps.ci.outputs.deploy_pages }}
+      publish_npm: ${{ steps.ci.outputs.publish_npm }}
+      release_tag: ${{ steps.ci.outputs.release_tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -43,3 +47,28 @@ jobs:
         id: deployment
         if: steps.ci.outputs.deploy_pages == 'true'
         uses: actions/deploy-pages@v4
+
+  publish-npm:
+    needs: ci-and-build
+    if: needs.ci-and-build.outputs.publish_npm == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run saga-ci Publish Pipeline
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node scripts/publish-runner.ts --tag "${{ needs.ci-and-build.outputs.release_tag }}"

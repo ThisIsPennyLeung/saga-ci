@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CiWorkFlow, Command, DoStatus } from '../src/index.ts';
 import type { WorkflowContext } from '../src/index.ts';
+import { normalizeTagVersion } from './publish-runner.ts';
 import {
   createBuildDistCommand,
   createCommandStep,
@@ -28,6 +29,13 @@ function verifyWikiDocs(): void {
 }
 
 export const STAGE_PAGES_STEP_NAME = 'Stage Pages Site (docs -> _site)';
+export const CHECK_RELEASE_TAG_STEP_NAME = 'Check npm Release Tag';
+
+export interface WorkflowOutputResult {
+  deployPages: boolean;
+  publishNpm: boolean;
+  releaseTag: string;
+}
 
 class VerifyWikiDocsCommand extends Command<unknown, void> {
   public readonly name = 'Verify Wiki Docs';
@@ -84,6 +92,33 @@ class StagePagesSiteCommand extends Command<unknown, { hadSiteBefore: boolean }>
   }
 }
 
+export class CheckReleaseTagCommand extends Command<unknown, { ref: string }> {
+  public readonly name = CHECK_RELEASE_TAG_STEP_NAME;
+  public releaseTag?: string;
+
+  public takeSnapshot(_context: WorkflowContext<unknown>): { ref: string } {
+    this.releaseTag = undefined;
+    return { ref: process.env.GITHUB_REF ?? '' };
+  }
+
+  public shouldDo(_context: WorkflowContext<unknown>, snapshot: { ref: string }): boolean {
+    return snapshot.ref.startsWith('refs/tags/v');
+  }
+
+  public do(_context: WorkflowContext<unknown>, snapshot: { ref: string }): void {
+    const tag = snapshot.ref.slice('refs/tags/'.length);
+    normalizeTagVersion(tag);
+    this.releaseTag = tag;
+    console.log(`Verified release tag ${tag}; enabling downstream publish-npm job.`);
+  }
+
+  public shouldUndo(_context: WorkflowContext<unknown>, _snapshot: { ref: string }): boolean {
+    return false;
+  }
+
+  public undo(_context: WorkflowContext<unknown>, _snapshot: { ref: string }): void {}
+}
+
 export function buildCiWorkflow(): CiWorkFlow {
   const workflow = new CiWorkFlow();
 
@@ -107,6 +142,8 @@ export function buildCiWorkflow(): CiWorkFlow {
 
   workflow.register(new StagePagesSiteCommand());
 
+  workflow.register(new CheckReleaseTagCommand());
+
   return workflow;
 }
 
@@ -125,6 +162,36 @@ export function writeDeployOutput(
   return shouldDeploy;
 }
 
+export function writeWorkflowOutputs(
+  workflow: CiWorkFlow,
+  outputPath: string | undefined = process.env.GITHUB_OUTPUT,
+  succeeded: boolean = true
+): WorkflowOutputResult {
+  const steps = workflow.getSteps();
+  const stageStep = steps.find((step) => step.command.name === STAGE_PAGES_STEP_NAME);
+  const releaseTagStep = steps.find((step) => step.command.name === CHECK_RELEASE_TAG_STEP_NAME);
+
+  const deployPages = succeeded && stageStep?.doStatus === DoStatus.SUCCESS;
+  const publishNpm = succeeded && releaseTagStep?.doStatus === DoStatus.SUCCESS;
+  const releaseTag = publishNpm
+    ? ((releaseTagStep?.command as { releaseTag?: string } | undefined)?.releaseTag ?? '')
+    : '';
+
+  if (outputPath) {
+    fs.appendFileSync(
+      outputPath,
+      [
+        `deploy_pages=${deployPages ? 'true' : 'false'}`,
+        `publish_npm=${publishNpm ? 'true' : 'false'}`,
+        `release_tag=${releaseTag}`,
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+  }
+
+  return { deployPages, publishNpm, releaseTag };
+}
+
 const isEntrypoint =
   process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
@@ -133,9 +200,9 @@ if (isEntrypoint) {
   const workflow = buildCiWorkflow();
   try {
     await workflow.run();
-    writeDeployOutput(workflow, process.env.GITHUB_OUTPUT, true);
+    writeWorkflowOutputs(workflow, process.env.GITHUB_OUTPUT, true);
   } catch (err) {
-    writeDeployOutput(workflow, process.env.GITHUB_OUTPUT, false);
+    writeWorkflowOutputs(workflow, process.env.GITHUB_OUTPUT, false);
     throw err;
   }
 }

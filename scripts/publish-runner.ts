@@ -16,6 +16,7 @@ const SEMVER_REGEX = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 export interface PublishContext {
   tag: string;
+  distTag?: string;
   npmToken?: string;
   dryRun?: boolean;
   cwd?: string;
@@ -48,6 +49,31 @@ export function normalizeTagVersion(tag: string): string {
     throw new Error(`Invalid semver version "${version}" derived from tag "${tag}"`);
   }
   return version;
+}
+
+/**
+ * Resolves the npm dist-tag for a release version.
+ * Returns undefined for stable releases unless explicitly overridden,
+ * or derives a dist-tag from the prerelease identifier (falling back to 'next').
+ */
+export function resolveNpmDistTag(version: string, explicitDistTag?: string): string | undefined {
+  const override = explicitDistTag?.trim();
+  if (override) {
+    return override;
+  }
+
+  const coreAndPre = version.split('+', 1)[0];
+  const dashIndex = coreAndPre.indexOf('-');
+  if (dashIndex === -1) {
+    return undefined;
+  }
+
+  const prerelease = coreAndPre.slice(dashIndex + 1);
+  const firstIdentifier = prerelease.split('.', 1)[0] ?? '';
+  if (/^[A-Za-z][0-9A-Za-z-]*$/.test(firstIdentifier)) {
+    return firstIdentifier.toLowerCase();
+  }
+  return 'next';
 }
 
 function readJsonFile(filePath: string): Record<string, unknown> {
@@ -374,6 +400,8 @@ export class PublishWorkflowBuilder implements IWorkflowBuilder<PublishContext> 
 
     const workflow = new CiWorkFlow<PublishRuntimeData>({ data: {} });
     const version = ctx.tag.startsWith('v') ? ctx.tag.slice(1) : ctx.tag;
+    const distTag = resolveNpmDistTag(version, ctx.distTag);
+    const distTagArgs = distTag ? ['--tag', distTag] : [];
     let capturedNpmrcSnapshot: NpmrcSnapshot | undefined;
 
     workflow.registerGroup('Release Preparation', [
@@ -435,6 +463,7 @@ export class PublishWorkflowBuilder implements IWorkflowBuilder<PublishContext> 
             '--access',
             'public',
             '--ignore-scripts',
+            ...distTagArgs,
           ],
           onSuccess: () => {
             if (capturedNpmrcSnapshot) {
@@ -456,6 +485,7 @@ export class PublishWorkflowBuilder implements IWorkflowBuilder<PublishContext> 
             '--access',
             'public',
             '--ignore-scripts',
+            ...distTagArgs,
           ],
         }),
       },
@@ -465,8 +495,9 @@ export class PublishWorkflowBuilder implements IWorkflowBuilder<PublishContext> 
   }
 }
 
-function parseCliArgs(argv: string[]): { tag: string; dryRun: boolean } {
+function parseCliArgs(argv: string[]): { tag: string; distTag?: string; dryRun: boolean } {
   let tag = process.env.GITHUB_REF_NAME ?? '';
+  let distTag = process.env.NPM_DIST_TAG?.trim() || undefined;
   let dryRun = process.env.DRY_RUN === 'true';
 
   for (let i = 0; i < argv.length; i++) {
@@ -475,10 +506,12 @@ function parseCliArgs(argv: string[]): { tag: string; dryRun: boolean } {
       dryRun = true;
     } else if (arg === '--tag' && argv[i + 1]) {
       tag = argv[++i];
+    } else if (arg === '--dist-tag' && argv[i + 1]) {
+      distTag = argv[++i];
     }
   }
 
-  return { tag, dryRun };
+  return { tag, distTag, dryRun };
 }
 
 const isEntrypoint =
@@ -486,9 +519,10 @@ const isEntrypoint =
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
 if (isEntrypoint) {
-  const { tag, dryRun } = parseCliArgs(process.argv.slice(2));
+  const { tag, distTag, dryRun } = parseCliArgs(process.argv.slice(2));
   const workflow = new PublishWorkflowBuilder().build({
     tag,
+    distTag,
     npmToken: process.env.NODE_AUTH_TOKEN,
     dryRun,
   });
